@@ -2,7 +2,9 @@
 
 **A controller-first Nintendo 3DS emulator for one screen.** Developed by **Pixels inya pocket** for Android ARM64 and Windows x64.
 
-[Download v0.2.3-alpha](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.2.3-alpha) · [Report a bug or request a feature](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Build from source](#build-from-source)
+**[Download for Android](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.2.3-alpha/Mono3DS-v0.2.3-alpha-Android-arm64.apk)** (ARM64) · **[Download for Windows](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.2.3-alpha/Mono3DS-v0.2.3-alpha-Windows-x64.zip)** (x64 portable)
+
+[Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.2.3-alpha) · [Report a bug or request a feature](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Build from source](#build-from-source)
 
 Mono3DS is an independent fork of [Azahar](https://github.com/azahar-emu/azahar). It is unaffiliated with Azahar, Nintendo, Game Freak and The Pokémon Company.
 
