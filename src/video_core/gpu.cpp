@@ -7,6 +7,8 @@
 #include "common/microprofile.h"
 #include "core/core.h"
 #include "core/core_timing.h"
+#include "core/frontend/emu_window.h"
+#include "core/perf_stats.h"
 #include "core/hle/service/gsp/gsp_gpu.h"
 #include "core/hle/service/plgldr/plgldr.h"
 #include "core/loader/loader.h"
@@ -344,6 +346,10 @@ void GPU::SetBufferSwap(u32 screen_id, const Service::GSP::FrameBufferInfo& info
     if (screen_id == 0) {
         MicroProfileFlip();
         impl->system.perf_stats->EndGameFrame();
+    } else if (Settings::values.use_skip_duplicate_frames.GetValue() && !Mono3DS::active &&
+               impl->renderer->GetRenderWindow().GetFramebufferLayout().bottom_overlay) {
+        // A touch-only screen can swap independently. Do not count it as a top game frame.
+        Core::PerfStats::game_frames_updated = true;
     }
 }
 
@@ -567,7 +573,8 @@ void GPU::VBlankCallback(std::uintptr_t user_data, s64 cycles_late) {
     impl->signal_interrupt(Service::GSP::InterruptId::PDC0, 0);
     impl->signal_interrupt(Service::GSP::InterruptId::PDC1, 0);
 
-    // Present renderered frame.
+    // Resolve the two LCDs once, before either backend submits the frame.
+    impl->renderer->PreparePresentation(impl->pica);
     impl->renderer->SwapBuffers();
 
     // Reschedule recurrent event

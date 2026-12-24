@@ -171,8 +171,8 @@ ResultStatus AppLoader_NCCH::LoadExec(std::shared_ptr<Kernel::Process>& process)
         if (patch_result != ResultStatus::Success && patch_result != ResultStatus::ErrorNotUsed)
             return patch_result;
 
-        if (program_id == Mono3DS::pokemon_y.title) {
-            const auto& profile = Mono3DS::pokemon_y;
+        if (const auto* candidate = Mono3DS::FindProfile(program_id)) {
+            const auto& profile = *candidate;
             const auto text_size = overlay_ncch->exheader_header.codeset_info.text.code_size;
             const u64 id = text_size == profile.text_size && text_size <= code.size()
                                ? Mono3DS::TextId({code.data(), profile.text_size})
@@ -182,7 +182,7 @@ ResultStatus AppLoader_NCCH::LoadExec(std::shared_ptr<Kernel::Process>& process)
                 id == profile.text_id) {
                 Mono3DS::detector.profile = &profile;
             }
-            LOG_INFO(Loader, "Mono3DS Y text {:016X}, profile {}", id,
+            LOG_INFO(Loader, "Mono3DS title {:016X} text {:016X}, profile {}", program_id, id,
                      Mono3DS::detector.profile != nullptr);
         }
 
@@ -259,7 +259,7 @@ ResultStatus AppLoader_NCCH::LoadExec(std::shared_ptr<Kernel::Process>& process)
         product_info.maker_code = overlay_ncch->ncch_header.maker_code;
         fs_user->RegisterProductInfo(process->process_id, product_info);
 
-        if (program_id == Mono3DS::pokemon_y.title) {
+        if (Mono3DS::detector.profile && program_id == Mono3DS::detector.profile->title) {
             Mono3DS::process_id = process->process_id;
             Mono3DS::refresh = true;
             Mono3DS::active = true;

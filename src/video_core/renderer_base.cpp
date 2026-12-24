@@ -11,6 +11,7 @@
 #include "core/hle/service/hid/hid.h"
 #include "core/tracer/recorder.h"
 #include "video_core/debug_utils/debug_utils.h"
+#include "video_core/pica/pica_core.h"
 #include "video_core/renderer_base.h"
 
 namespace VideoCore {
@@ -51,6 +52,93 @@ void RendererBase::UpdateCurrentFramebufferLayout(bool is_portrait_mode) {
     update_layout(render_window);
     if (secondary_window != nullptr) {
         update_layout(*secondary_window);
+    }
+}
+
+void RendererBase::PreparePresentation(const Pica::PicaCore& pica) {
+    using Mono3DS::Screens;
+    const auto& view = render_window.GetFramebufferLayout();
+    if (Mono3DS::active) {
+        // Android can create the initial framebuffer before the loader verifies the profile.
+        if (Mono3DS::refresh && view.bottom_overlay && view.bottom_screen_enabled &&
+            !Settings::values.mono_overlay) {
+            UpdateCurrentFramebufferLayout(false);
+        }
+        return;
+    }
+    if (!view.bottom_overlay) {
+        if (lcd.stable || Mono3DS::manual != Screens::Auto || Mono3DS::detected != Screens::Dual) {
+            lcd = {};
+            Mono3DS::detected = Screens::Dual;
+            Mono3DS::manual = Screens::Auto;
+        }
+        return;
+    }
+
+    // Addresses, swaps and timing do not establish inactivity. A static map may
+    // use the very same buffer throughout a game. Only suppress proven blanks.
+    const auto black = [&](unsigned screen, Pica::ColorFill fill) {
+        if (fill.is_enabled) {
+            return (fill.raw & 0x00ffffffu) == 0;
+        }
+        const auto& fb = pica.regs.framebuffer_config[screen];
+        const PAddr addr = fb.active_fb == 0 ? fb.address_left1 : fb.address_left2;
+        const u64 bytes = static_cast<u64>(fb.stride) * fb.height.Value();
+        if (!addr || !fb.width.Value() || !bytes || bytes + addr > 0xffffffffULL ||
+            fb.color_format.Value() > Pica::PixelFormat::RGBA4 ||
+            fb.stride < fb.width.Value() * Pica::BytesPerPixel(fb.color_format)) {
+            return false;
+        }
+        return Rasterizer()->IsBlackFill(addr, static_cast<u32>(bytes));
+    };
+    const bool top_black = black(0, pica.regs_lcd.color_fill_top);
+    const bool bottom_black = black(1, pica.regs_lcd.color_fill_bottom);
+    if (top_black && bottom_black) {
+        lcd.blackout = true;
+        lcd.stable = 0;
+        return; // A global fade provides no evidence of a change of primary screen.
+    }
+
+    const auto current = Mono3DS::detected.load();
+    const auto candidate = bottom_black ? Screens::Top : top_black ? Screens::Bottom : Screens::Dual;
+    if (candidate != lcd.candidate) {
+        lcd.candidate = candidate;
+        lcd.stable = 0;
+    }
+    if (lcd.stable < 120) {
+        ++lcd.stable;
+    }
+    if (lcd.cooldown) {
+        --lcd.cooldown;
+    }
+
+    auto next = current;
+    if (candidate == Screens::Dual) {
+        // Restore immediately. A returning touch surface gets a transient overlay
+        // over uninterrupted top gameplay. Persistent content gets its own space.
+        if (current == Screens::Top && !lcd.blackout) {
+            next = Screens::Overlay;
+        } else if (current != Screens::Overlay || lcd.blackout || lcd.stable >= 120) {
+            next = Screens::Dual;
+        }
+    } else if (lcd.stable >= 18 && !lcd.cooldown) {
+        next = candidate;
+    } else if (current != candidate && current != Screens::Dual && current != Screens::Overlay) {
+        next = Screens::Dual; // Opposite LCD woke up. Never leave it hidden during debounce.
+    }
+    lcd.blackout = false;
+    // Do not relocate the active touch rectangle in the middle of a drag.
+    if (next == current || (view.bottom_screen_enabled && render_window.IsTouchHeld())) {
+        return;
+    }
+    if (next == Screens::Dual || next == Screens::Overlay) {
+        lcd.cooldown = 45;
+    }
+    const auto previous = Mono3DS::CurrentScreens();
+    Mono3DS::detected = next;
+    if (previous != Mono3DS::CurrentScreens()) {
+        UpdateCurrentFramebufferLayout(false);
+        Core::PerfStats::game_frames_updated = true;
     }
 }
 
@@ -96,7 +184,8 @@ void RendererBase::EndFrame() {
                 LOG_INFO(Render, "Mono3DS state {} battle={} ui={:x},{:x},{:x},{:x},{} "
                                  "cursor={:x},{:x} mode={} top={} bottom={} panel={}",
                          static_cast<int>(scene), detector.battle != 0, word(addr[0]), word(addr[1]),
-                         word(addr[2]), word(addr[3]), word(addr[4]), word(0x623890), word(0x6238a0),
+                         word(addr[2]), word(addr[3]), word(addr[4]), word(detector.profile->cursor),
+                         word(detector.profile->cursor + 0x10),
                          static_cast<int>(mode), view.top_screen_enabled, view.bottom_screen_enabled,
                          static_cast<int>(view.mono_panel));
             }

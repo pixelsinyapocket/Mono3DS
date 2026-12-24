@@ -3,6 +3,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdlib>
 #include "common/common_types.h"
 
 namespace Mono3DS {
@@ -14,16 +15,53 @@ inline std::atomic_int pressed_slot{-1};
 inline std::atomic_bool menu_input{};
 inline std::atomic_uint overlay_percent{80};
 
-// First override on a native menu exposes its original 3DS controls.
+// Only verified profiles own native controls. Other titles use original LCD images.
+inline std::atomic_bool active{};
+enum class Screens : u8 { Auto, Top, Overlay, Bottom, Dual };
+inline std::atomic<Screens> detected{Screens::Dual};
+inline std::atomic<Screens> manual{Screens::Auto};
+inline std::atomic_bool cursor_override{};
+
+inline Screens CurrentScreens() {
+    const auto choice = manual.load();
+    const auto mode = choice == Screens::Auto ? detected.load() : choice;
+    return cursor_override && mode == Screens::Top ? Screens::Overlay : mode;
+}
+
+// Unprofiled games cycle the original LCDs. Native menus first reveal their original controls.
 inline bool ToggleOriginal(bool visible) {
+    if (!active) {
+        switch (manual.load()) {
+        case Screens::Auto:
+            manual = detected == Screens::Overlay ? Screens::Dual : Screens::Overlay;
+            break;
+        case Screens::Overlay:
+            manual = Screens::Dual;
+            break;
+        case Screens::Dual:
+            manual = Screens::Top;
+            break;
+        case Screens::Top:
+            manual = Screens::Bottom;
+            break;
+        case Screens::Bottom:
+            manual = Screens::Auto;
+            break;
+        }
+        return CurrentScreens() != Screens::Top;
+    }
     return panel.exchange(Panel::Full) != Panel::Full || !visible;
 }
 inline std::array<std::atomic<u32>, 4> move_slots{}; // ID, remaining PP, capacity
-inline constexpr u32 last_move = 617;                // X/Y, before the ORAS additions
+inline constexpr u32 last_move = 621;
+inline std::atomic_int pause_rows{6};
+constexpr int PauseHeight(int rows) {
+    return rows * 102 + 12;
+}
 
 inline bool Enabled(Panel kind, int index) {
     if (kind == Panel::Pause)
-        return index >= 0 && index < 6;
+        return index >= 0 && index < pause_rows.load();
     return index >= 0 && index < 4 && (kind == Panel::Actions || move_slots[index].load() != 0);
 }
 
@@ -32,6 +70,9 @@ struct Point {
 };
 constexpr Point Target(Panel kind, int index) {
     if (kind == Panel::Pause) {
+        if (pause_rows == 5)
+            return {static_cast<u16>(80 + 160 * (index % 2)),
+                    static_cast<u16>(60 + 60 * (index / 2))};
         // Vertical list -> native two-column X menu.
         constexpr Point pause[] = {{240, 60},  {80, 60},  {80, 120},
                                    {240, 120}, {80, 180}, {240, 180}};
@@ -44,7 +85,8 @@ constexpr Point Target(Panel kind, int index) {
 }
 
 inline bool MapTouch(Panel kind, float& x, float& y) {
-    const int index = kind == Panel::Pause ? static_cast<int>(y * 6) : (y >= .5f) * 2 + (x >= .5f);
+    const int index = kind == Panel::Pause ? static_cast<int>(y * pause_rows.load())
+                                          : (y >= .5f) * 2 + (x >= .5f);
     if (!Enabled(kind, index))
         return false;
     focus = index;
@@ -60,45 +102,75 @@ inline bool MapTouch(Panel kind, float& x, float& y) {
 struct Navigation {
     u32 previous{};
     unsigned remaining{};
-    bool consume_a{};
+    u32 blocked{}, direction{}, stick{};
+    unsigned repeat{};
+    bool wait_neutral{};
     Point point{};
     Panel last{};
 
     template <typename Pad>
-    bool Poll(Pad& pad) {
+    bool Poll(Pad& pad, s16& x, s16& y) {
         const Panel kind = displayed.load();
+        if (!active)
+            return false;
         const u32 keys = pad.hex & 0x4f3u; // X, D-pad, B, A
         const u32 edge = keys & ~previous;
-        previous = keys;
-        if (edge & 0x402u) // X opens the pause menu, B returns through submenus.
-            menu_input = true;
-        if (!(keys & 1))
-            consume_a = false;
-        if (consume_a)
-            pad.hex &= ~1u; // A held through dismissal must not reach the guest again.
         if (last != kind) {
+            blocked |= previous;
+            wait_neutral = wait_neutral || stick != 0;
+            direction = repeat = 0;
             pressed_slot = -1;
             remaining = 0;
             last = kind;
         }
+        previous = keys;
+        blocked &= keys;
+        pad.hex &= ~blocked;
+        if (edge & 0x402u) // X opens the pause menu, B returns through submenus.
+            menu_input = true;
+
+        // Calibrated range +/-154. Separate engage/release thresholds and
+        // favour the current axis near diagonals to avoid alternating steps.
+        const int ax = std::abs(x), ay = std::abs(y);
+        if (ax <= 40 && ay <= 40) {
+            stick = 0;
+            wait_neutral = false;
+        } else if (ax >= 80 || ay >= 80) {
+            const bool use_x = stick && std::abs(ax - ay) <= 16 ? (stick & 0x30) != 0 : ax > ay;
+            stick = use_x ? (x > 0 ? 0x10 : 0x20) : (y > 0 ? 0x40 : 0x80);
+        }
+        if (kind != Panel::Full || wait_neutral)
+            x = y = 0;
         if (kind == Panel::Full)
             return false;
-        pad.hex &= ~0xf1u;
+        const u32 dpad = pad.hex & 0xf0u;
+        const u32 held = dpad ? (dpad & direction ? direction : dpad & (0u - dpad))
+                              : (wait_neutral ? 0 : stick);
+        pad.hex &= ~0xf1u; // B remains a single guest cancel, A becomes touch.
+        bool step = held && held != direction;
+        if (held != direction) {
+            direction = held;
+            repeat = 82; // 350 ms at 234 Hz; first movement is immediate.
+        } else if (held && kind == Panel::Pause && --repeat == 0) {
+            repeat = 28;
+            step = true;
+        }
         int index = focus.load();
-        if (kind == Panel::Pause && (edge & 0xf0u)) {
-            index = (index + ((edge & 0x60u) ? 5 : 1)) % 6;
+        if (kind == Panel::Pause && step) {
+            const int rows = pause_rows.load();
+            index = (index + ((held & 0x60u) ? rows - 1 : 1)) % rows;
             focus = index;
-        } else if (edge & 0xf0u) {
-            const int axis = (edge & 0x30u) ? 1 : 2;
+        } else if (step) {
+            // A held direction must not repeatedly flip a two-cell grid.
+            const int axis = (held & 0x30u) ? 1 : 2;
             if (Enabled(kind, index ^ axis))
                 index ^= axis;
             else if (Enabled(kind, index ^ 3))
                 index ^= 3;
             focus = index;
         }
-        if ((edge & 1) && !remaining && Enabled(kind, index)) {
+        if ((edge & 1) && !(keys & 2) && !remaining && Enabled(kind, index)) {
             point = Target(kind, index);
-            consume_a = true;
             pressed_slot = index;
             menu_input = true;
             remaining = 9; // 38 ms at 234 Hz, covering a full 30 Hz game frame.

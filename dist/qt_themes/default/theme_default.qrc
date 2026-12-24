@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="icons/default">
+        <file alias="mono3ds.png">../../mono3ds.png</file>
         <file alias="index.theme">icons/index.theme</file>
         <file alias="16x16/checked.png">icons/16x16/checked.png</file>
         <file alias="16x16/failed.png">icons/16x16/failed.png</file>

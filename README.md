@@ -2,18 +2,18 @@
 
 **A controller-first Nintendo 3DS emulator for one screen.** Developed by **Pixels inya pocket** for Android ARM64 and Windows x64.
 
-**[Download for Android](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.2.3-alpha/Mono3DS-v0.2.3-alpha-Android-arm64.apk)** (ARM64) · **[Download for Windows](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.2.3-alpha/Mono3DS-v0.2.3-alpha-Windows-x64.zip)** (x64 portable)
+**[Download for Android](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.2.4-alpha/Mono3DS-v0.2.4-alpha-Android-arm64.apk)** (ARM64) · **[Download for Windows](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.2.4-alpha/Mono3DS-v0.2.4-alpha-Windows-x64.zip)** (x64 portable)
 
-[Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.2.3-alpha) · [Report a bug or request a feature](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Build from source](#build-from-source)
+[Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.2.4-alpha) · [Report a bug or request a feature](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Build from source](#build-from-source)
 
 Mono3DS is an independent fork of [Azahar](https://github.com/azahar-emu/azahar). It is unaffiliated with Azahar, Nintendo, Game Freak and The Pokémon Company.
 
 ## How it works
 
-The main image stays in place during exploration and battle. On the supported Pokémon Y build, Mono3DS recognises game states and brings up controls when needed.
+The main image stays in place during exploration and battle. On supported builds of Pokémon Y and Pokémon Alpha Sapphire, Mono3DS recognises game states and brings up controls when needed.
 
-- Open the pause menu with **X**. Use the **D-pad** to choose, **A** to confirm and **B** to return.
-- Battle actions and moves use a compact menu with live move names, types and PP. Bag and party selection overlay the battle and use the full display outside combat.
+- Open the pause menu with **X**. Use the **D-pad** or **left stick** to choose, **A** to confirm and **B** to return.
+- Battle actions and moves use a compact menu with live move names, types and PP. Bag and party selection overlay the battle and appear in a centred overlay when opened from the overworld pause menu.
 - Assign **Swap Screens** to reach the original controls manually, or use **F9** on Windows. On Android with Vulkan, assign **Mono3DS touch cursor** and map the right stick to C-Stick.
 - On Android, **Overlay Options → Virtual Controller** defaults to Auto. A physical controller hides the on-screen buttons while the touch surface stays active.
 
@@ -22,11 +22,11 @@ The main image stays in place during exploration and battle. On the supported Po
 | Platform | Alpha status |
 | --- | --- |
 | Android 10+ ARM64 | Pokémon Y was physically playtested on the AYANEO Pocket AIR Mini in landscape with Vulkan. This is the reference configuration. |
-| Windows x64 | Portable desktop release. Startup checked. Gameplay feedback on this build is welcome. |
+| Windows x64 | Portable desktop release with automatic Xbox-compatible controller mapping. |
 
-Automatic menus target one unpatched Pokémon Y executable (title ID `0004000000055E00`). The [profile](src/core/frontend/mono_profile.h) also checks the executable fingerprint. Other revisions, patched games, languages and later events may behave differently. Native labels are English. Other games can use the emulator layouts and manual controls without any promise of automation.
+Automatic menus target specific unpatched builds of Pokémon Y (`0004000000055E00`) and Pokémon Alpha Sapphire (`000400000011C500`). The [profile](src/core/frontend/mono_profile.h) also checks the executable fingerprint. Other revisions, patched games, languages and later events may behave differently. Native labels are English. Other games can use the emulator layouts and manual controls without any promise of automation.
 
-Some inherited desktop labels still say Azahar. Battle transitions may temporarily slow down. Keep backups of your saves.
+Alpha Sapphire’s native pause menu currently covers the early five-option layout. Use the original controls for other layouts and AreaNav. Battle transitions may temporarily slow down. Keep backups of your saves.
 
 ## Install
 
@@ -40,14 +40,14 @@ Download the asset for your platform from [Releases](https://github.com/pixelsin
 
 ### Windows x64
 
-Extract the whole ZIP to a writable folder. Keep the empty **user** folder, plugins and DLLs beside **Mono3DS.exe**. Run the executable and open your game. Select **Mono3DS (Experimental)** in the screen layouts and turn stereoscopic 3D off. Back up **user** before replacing a portable installation.
+Extract the whole ZIP to a short, writable folder such as `C:\Mono3DS`. Long paths can prevent Windows from creating save directories. When moving an installation, move the entire folder with Mono3DS closed. Keep the empty **user** folder, plugins and DLLs beside **Mono3DS.exe**. Run the executable and open your game. Select **Mono3DS (Experimental)** in the screen layouts and turn stereoscopic 3D off. Back up **user** before replacing a portable installation.
 
 ## Build from source
 
 Use Git with recursive submodules. GitHub’s automatic source ZIP omits the dependency checkouts. Use a short path without spaces on Windows.
 
 ~~~sh
-git clone --branch v0.2.3-alpha --recurse-submodules https://github.com/pixelsinyapocket/Mono3DS.git
+git clone --branch v0.2.4-alpha --recurse-submodules https://github.com/pixelsinyapocket/Mono3DS.git
 cd Mono3DS
 ~~~
 
@@ -62,7 +62,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_FFMPEG=OFF -DEN
 cmake --build build --target citra_meta
 ~~~
 
-The build produces `build/bin/Release/azahar.exe`. The portable package renames it to **Mono3DS.exe** and includes the runtime files, licences and an empty **user** directory.
+The current Windows development build produces `build/bin/Release/Mono3DS.exe`. The portable package includes the runtime files, licences and an empty **user** directory.
 
 ## Feedback and credits
 

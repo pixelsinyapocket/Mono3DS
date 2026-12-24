@@ -66,7 +66,7 @@ android {
         minSdk = 29
         targetSdk = 37
         versionCode = autoVersion
-        versionName = getGitVersion()
+        versionName = "0.2.4-alpha"
 
         ndk {
             //noinspection ChromeOsAbiSupport
@@ -174,7 +174,6 @@ android {
         register("vanilla") {
             isDefault = true
             dimension = "version"
-            versionNameSuffix = "-vanilla"
         }
         register("googlePlay") {
             dimension = "version"

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <string name="app_notification_channel_description">Powiadomienia o emulatorze Azahar</string>
-    <string name="app_notification_running">Azahar jest uruchomiony</string>
-    <string name="app_game_install_description">Następnie należy wybrać folder z aplikacjami. Azahar wyświetli wszystkie ROM-y 3DS w wybranym folderze w aplikacji.\n\nROMy CIA, aktualizacje i DLC będą musiały zostać zainstalowane oddzielnie, klikając ikonę folderu i wybierając opcję Zainstaluj CIA.</string>
+    <string name="app_notification_channel_description">Powiadomienia o emulatorze Mono3DS</string>
+    <string name="app_notification_running">Mono3DS jest uruchomiony</string>
+    <string name="app_game_install_description">Następnie należy wybrać folder z aplikacjami. Mono3DS wyświetli wszystkie ROM-y 3DS w wybranym folderze w aplikacji.\n\nROMy CIA, aktualizacje i DLC będą musiały zostać zainstalowane oddzielnie, klikając ikonę folderu i wybierając opcję Zainstaluj CIA.</string>
 
     <!-- Home Strings -->
     <string name="grid_menu_core_settings">Ustawienia</string>
@@ -14,7 +14,7 @@
     <string name="install_game_content">Instaluj plik CIA</string>
     <string name="install_game_content_description">Instalowanie aplikacji, aktualizacji lub dodatków DLC</string>
     <string name="share_log">Dziennik zdarzeń</string>
-    <string name="share_log_description">Udostępnij plik logu Azahar w celu debugowania błędów</string>
+    <string name="share_log_description">Udostępnij plik logu Mono3DS w celu debugowania błędów</string>
     <string name="gpu_driver_manager">Menedżer sterowników GPU</string>
     <string name="install_gpu_driver">Zainstaluj sterownik GPU</string>
     <string name="install_gpu_driver_description">Zainstaluj alternatywne sterowniki dla potencjalnie lepszej wydajności lub dokładności.</string>
@@ -23,11 +23,11 @@
     <string name="custom_driver_not_supported_description">Ładowanie niestandardowych sterowników nie jest obecnie obsługiwane dla tego urządzenia.\nSprawdź tę opcję ponownie w przyszłości, aby zobaczyć, czy obsługa została dodana!</string>
     <string name="share_log_not_found">Nie znaleziono pliku dziennika</string>
     <string name="select_games_folder">Wybierz folder aplikacji</string>
-    <string name="select_games_folder_description">Pozwala Azahar rozszerzyć listę aplikacji.</string>
+    <string name="select_games_folder_description">Pozwala Mono3DS rozszerzyć listę aplikacji.</string>
     <string name="about">O</string>
     <string name="about_description">Wersja kompilacji, kredyty i nie tylko</string>
     <string name="games_dir_selected">Wybrano katalog z aplikacjami</string>
-    <string name="select_citra_user_folder_home_description">Zmienia pliki, których Azahar używa do ładowania aplikacji</string>
+    <string name="select_citra_user_folder_home_description">Zmienia pliki, których Mono3DS używa do ładowania aplikacji</string>
     <string name="theme_and_color_description">Zmodyfikuj wygląd aplikacji</string>
     <string name="install_cia_title">Instaluj CIA</string>
 
@@ -46,12 +46,12 @@
     <string name="copied_to_clipboard">Skopiowano do schowka</string>
     <string name="contributors">Współtwórcy</string>
     <string name="contributors_description">Współtwórcy, dzięki którym Azahar stało się możliwe</string>
-    <string name="licenses_description">Projekty używane przez Azahar na Androida</string>
+    <string name="licenses_description">Projekty używane przez Mono3DS na Androida</string>
     <string name="build">Kompilacja</string>
     <string name="licenses">Licencje</string>
     <!-- Setup strings -->
     <string name="welcome">Witamy!</string>
-    <string name="welcome_description">Dowiedz się, jak skonfigurować &lt;b>Azahar&lt;/b> i rozpocząć emulację.</string>
+    <string name="welcome_description">Dowiedz się, jak skonfigurować &lt;b>Mono3DS&lt;/b> i rozpocząć emulację.</string>
     <string name="get_started">Rozpocznij</string>
     <string name="step_complete">Gotowe!</string>
     <string name="games">Aplikacje</string>
@@ -61,14 +61,14 @@
     <string name="text_continue">Kontynuuj</string>
     <string name="give_permission">Udzielenie zgody</string>
     <string name="notification_warning">Pominąć udzielanie zgody na powiadomienie?</string>
-    <string name="notification_warning_description">Azahar nie będzie w stanie powiadomić cię o ważnych informacjach.</string>
-    <string name="filesystem_permission_warning_description">Azahar wymaga uprawnień do zarządzania plikami na tym urządzeniu w celu przechowywania i zarządzania swoimi danymi. \n\nPrzed kontynuowaniem należy przyznać uprawnienia „System plików”.</string>
+    <string name="notification_warning_description">Mono3DS nie będzie w stanie powiadomić cię o ważnych informacjach.</string>
+    <string name="filesystem_permission_warning_description">Mono3DS wymaga uprawnień do zarządzania plikami na tym urządzeniu w celu przechowywania i zarządzania swoimi danymi. \n\nPrzed kontynuowaniem należy przyznać uprawnienia „System plików”.</string>
     <string name="camera_permission">Kamera</string>
     <string name="camera_permission_description">Udziel poniższych uprawnień kamery, aby emulować kamerę 3DS.</string>
     <string name="microphone_permission">Mikrofon</string>
     <string name="microphone_permission_description">Udziel poniższych uprawnień mikrofonu, aby emulować mikrofon 3DS.</string>
     <string name="filesystem_permission">System plików</string>
-    <string name="filesystem_permission_description">Przyznaje poniższe uprawnienia systemu plików, aby umożliwić Azahar przechowywanie plików.</string>
+    <string name="filesystem_permission_description">Przyznaje poniższe uprawnienia systemu plików, aby umożliwić Mono3DS przechowywanie plików.</string>
     <string name="permission_denied">Odmowa zezwolenia</string>
     <string name="add_games_warning">Pominąć wybór folderu z aplikacjami?</string>
     <string name="add_games_warning_description">Oprogramowania nie będą wyświetlane na liście aplikacji, jeśli nie wybrano folderu.</string>
@@ -85,12 +85,12 @@
     <string name="use_prior_lime3ds_directory">Użyj wcześniejszego katalogu Lime3DS</string>
     <string name="select">Wybierz</string>
     <string name="cannot_skip">Nie można pominąć konfiguracji folderu użytkownika.</string>
-    <string name="cannot_skip_directory_description">Ten krok jest wymagany, aby umożliwić działanie Azahar. Wybierz katalog, a następnie możesz kontynuować.</string>
+    <string name="cannot_skip_directory_description">Ten krok jest wymagany, aby umożliwić działanie Mono3DS. Wybierz katalog, a następnie możesz kontynuować.</string>
     <string name="invalid_selection">Nieprawidłowy wybór</string>
     <string name="invalid_user_directory">Wybór katalogu użytkownika był nieprawidłowy.\nProszę ponownie wybrać katalog użytkownika, upewniając się, że przechodzisz do niego z katalogu głównego pamięci urządzenia.</string>
-    <string name="filesystem_permission_lost">Azahar utracił uprawnienia do zarządzania plikami na tym urządzeniu. Może się to zdarzyć po aktualizacji niektórych aplikacji lub systemu Android. Aby kontynuować korzystanie z aplikacji, należy ponownie przyznać te uprawnienia na następnym ekranie.</string>
+    <string name="filesystem_permission_lost">Mono3DS utracił uprawnienia do zarządzania plikami na tym urządzeniu. Może się to zdarzyć po aktualizacji niektórych aplikacji lub systemu Android. Aby kontynuować korzystanie z aplikacji, należy ponownie przyznać te uprawnienia na następnym ekranie.</string>
     <string name="set_up_theme_settings">Ustawienia motywu</string>
-    <string name="setup_theme_settings_description">Skonfiguruj ustawienia motywu dla Azahar.</string>
+    <string name="setup_theme_settings_description">Skonfiguruj ustawienia motywu dla Mono3DS.</string>
     <string name="setup_set_theme">Ustaw motyw</string>
 
     <!-- Search Strings -->
@@ -145,7 +145,7 @@
     <string name="setup_system_files_preamble"><![CDATA[Azahar potrzebuje plików z rzeczywistej konsoli, aby móc korzystać z niektórych jej funkcji. Pliki te można uzyskać za pomocą narzędzia <a href=https://github.com/azahar-emu/ArticSetupTool>Azahar Artic Setup Tool</a>.<br>Uwaga:<ul><li><b>Ta operacja zainstaluje unikalne pliki konsoli do Azahar, nie udostępniaj swoich folderów użytkownika lub nand po wykonaniu procesu konfiguracji!</b></li><li>Podczas procesu konfiguracji Azahar połączy się z konsolą, na której uruchomione jest narzędzie instalacyjne. Konsolę można później odłączyć w zakładce System w menu konfiguracji emulatora.</li><li>Nie korzystaj jednocześnie z Azahar i konsoli 3DS po skonfigurowaniu plików systemowych, bo może to spowodować błędy.</li><li>Old 3DS jest wymagany do działania konfiguracji New 3DS (zalecane jest wykonanie obu tych konfiguracji).</li><li>Oba tryby konfiguracji będą działać niezależnie od modelu konsoli, na której uruchomiono narzędzie konfiguracyjne.</li></ul>]]></string>
     <string name="setup_system_files_detect">Pobieranie bieżącego stanu plików systemowych, proszę zaczekać...</string>
     <string name="delete_system_files">Odłącz unikalne dane konsoli</string>
-    <string name="delete_system_files_description"><![CDATA[Ta czynność spowoduje odłączenie twojej rzeczywistej konsoli od Azahar, z następującymi konsekwencjami:<br><ul><li>Twój OTP, SecureInfo i LocalFriendCodeSeed zostaną usunięte z Azahar.</li><li>Lista znajomych zostanie zresetowana, a użytkownik zostanie wylogowany z konta NNID/PNID.</li><li>Pliki systemowe i tytuły z eshopu uzyskane za pośrednictwem Azahar staną się niedostępne do czasu ponownego połączenia z tą samą konsolą (dane zapisu nie zostaną utracone).</li></ul><br>Kontynuować?]]></string>
+    <string name="delete_system_files_description"><![CDATA[Ta czynność spowoduje odłączenie twojej rzeczywistej konsoli od Mono3DS, z następującymi konsekwencjami:<br><ul><li>Twój OTP, SecureInfo i LocalFriendCodeSeed zostaną usunięte z Mono3DS.</li><li>Lista znajomych zostanie zresetowana, a użytkownik zostanie wylogowany z konta NNID/PNID.</li><li>Pliki systemowe i tytuły z eshopu uzyskane za pośrednictwem Mono3DS staną się niedostępne do czasu ponownego połączenia z tą samą konsolą (dane zapisu nie zostaną utracone).</li></ul><br>Kontynuować?]]></string>
     <string name="setup_system_files_o3ds">Konfiguracja Old 3DS</string>
     <string name="setup_system_files_n3ds">Konfiguracja New 3DS</string>
     <string name="setup_system_files_possible">Konfiguracja jest możliwa.</string>
@@ -410,7 +410,7 @@
     <string name="loader_error_applying_patches_description">Podczas instalowania łatki w aplikacji wystąpił ogólny błąd. Więcej szczegółów można znaleźć w logu.</string>
     <string name="loader_error_patch_wrong_application">Nie udało się zainstalować łatki, ponieważ jest ona przeznaczona dla innej aplikacji. Upewnij się, że używasz łatki przeznaczonej dla właściwej aplikacji, regionu i wersji.</string>
     <string name="loader_error_encrypted">Twój ROM jest zaszyfrowany</string>
-    <string name="loader_error_encrypted_description"><![CDATA[Azahar nie obsługuje zaszyfrowanych plików ROM. Więcej informacji znajdziesz na naszym <a href=\"https://azahar-emu.org/blog/game-loading-changes/\">blogu</a>.]]></string>
+    <string name="loader_error_encrypted_description"><![CDATA[Mono3DS nie obsługuje zaszyfrowanych plików ROM. Więcej informacji znajdziesz na naszym <a href=\"https://azahar-emu.org/blog/game-loading-changes/\">blogu</a>.]]></string>
     <string name="loader_error_file_not_found">Plik ROMu nie istnieje</string>
     <string name="no_game_present">Brak gry do uruchomienia!</string>
     <string name="loader_error_generic">Wystąpił błąd podczas ładowania pamięci ROM: \"%s (%d)\"</string>
@@ -523,7 +523,7 @@
     <string name="write_permission_needed">Aby emulator mógł zacząć działać, należy zezwolić na zapis do pamięci zewnętrznej</string>
     <string name="load_settings">Wczytywanie Ustawień...</string>
 
-    <string name="external_storage_not_mounted">Zewnętrzna pamięć urządzenia musi być dostępna, aby można było korzystać z Azahar</string>
+    <string name="external_storage_not_mounted">Zewnętrzna pamięć urządzenia musi być dostępna, aby można było korzystać z Mono3DS</string>
 
     <string name="select_dir">Wybierz ten Katalog</string>
     <string name="empty_gamelist">Nie znaleziono żadnych plików lub nie wybrano jeszcze katalogu gry.</string>
@@ -553,11 +553,11 @@
     <!-- Camera -->
     <string name="camera_select_image">Wybierz Zdjęcie</string>
     <string name="camera">Kamera</string>
-    <string name="camera_permission_needed">Azahar musi mieć dostęp do kamery, aby emulować kamery 3DS.\n\nAlternatywnie można również ustawić „Źródło obrazu” na „Zdjęcie” w Ustawieniach aparatu.</string>
+    <string name="camera_permission_needed">Mono3DS musi mieć dostęp do kamery, aby emulować kamery 3DS.\n\nAlternatywnie można również ustawić „Źródło obrazu” na „Zdjęcie” w Ustawieniach aparatu.</string>
 
     <!-- Microphone -->
     <string name="microphone">Mikrofon</string>
-    <string name="microphone_permission_needed">Azahar musi mieć dostęp do mikrofonu, aby emulować mikrofon 3DS.\n\nAlternatywnie można również zmienić „Urządzenie wejściowe audio” w Ustawieniach dźwięku.</string>
+    <string name="microphone_permission_needed">Mono3DS musi mieć dostęp do mikrofonu, aby emulować mikrofon 3DS.\n\nAlternatywnie można również zmienić „Urządzenie wejściowe audio” w Ustawieniach dźwięku.</string>
 
     <!-- Core Errors -->
     <string name="abort_button">Przerwij</string>
@@ -653,7 +653,7 @@
         <item quantity="many">Instalowanie plików %d. Więcej informacji można znaleźć w powiadomieniach.</item>
         <item quantity="other">Instalowanie plików %d. Więcej informacji można znaleźć w powiadomieniach.</item>
     </plurals>
-    <string name="cia_install_notification_channel_description">Powiadomienia Azahar podczas instalacji CIA</string>
+    <string name="cia_install_notification_channel_description">Powiadomienia Mono3DS podczas instalacji CIA</string>
     <string name="cia_install_notification_title">Instalacja CIA</string>
     <string name="cia_install_notification_installing">Instalacja %1$s (%2$d/%3$d)</string>
     <string name="cia_install_notification_success_title">Pomyślnie zainstalowano CIA</string>
@@ -661,7 +661,7 @@
     <string name="cia_install_success">\"%s\" został pomyślnie zainstalowany</string>
     <string name="cia_install_error_aborted">Instalacja \"%s\" została przerwana.\n Więcej informacji można znaleźć w dzienniku.</string>
     <string name="cia_install_error_invalid">\"%s\" nie jest prawidłowym plikiem CIA</string>
-    <string name="cia_install_error_encrypted">\"%s\" musi zostać odszyfrowany przed użyciem w Azahar. Wymagany jest rzeczywisty 3DS.</string>
+    <string name="cia_install_error_encrypted">\"%s\" musi zostać odszyfrowany przed użyciem w Mono3DS. Wymagany jest rzeczywisty 3DS.</string>
     <string name="cia_install_error_unknown">Wystąpił nieznany błąd podczas instalacji \"%s”.\n Więcej informacji można znaleźć w dzienniku.</string>
 
     <string name="memory_byte">Byte</string>

@@ -12,10 +12,14 @@ namespace Common {
 class ParamPackage;
 }
 
+namespace Settings {
+struct InputProfile;
+}
+
 namespace InputCommon {
 
 /// Initializes and registers all built-in input device factories.
-void Init();
+void Init(const Settings::InputProfile* keyboard_defaults = nullptr);
 
 /// Deregisters all built-in input device factories and shuts them down.
 void Shutdown();

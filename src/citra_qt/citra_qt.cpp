@@ -9,7 +9,9 @@
 #include <optional>
 #include <thread>
 #include <unordered_map>
+#include <QDir>
 #include <QFileDialog>
+#include <QTemporaryFile>
 #include <QFutureWatcher>
 #include <QIcon>
 #include <QLabel>
@@ -109,6 +111,7 @@
 #include "core/file_sys/archive_extsavedata.h"
 #include "core/file_sys/archive_source_sd_savedata.h"
 #include "core/frontend/applets/default_applets.h"
+#include "core/frontend/mono_profile.h"
 #include "core/hle/service/am/am.h"
 #include "core/hle/service/fs/archive.h"
 #include "core/hle/service/nfc/nfc.h"
@@ -389,7 +392,8 @@ GMainWindow::GMainWindow(Core::System& system_)
         }
 
         if (args[i] == QStringLiteral("--version") || args[i] == QStringLiteral("-v")) {
-            const std::string version_string = std::string("Azahar ") + Common::g_build_fullname;
+            const std::string version_string =
+                "Mono3DS " + QCoreApplication::applicationVersion().toStdString();
             ShowCommandOutput("Version", version_string);
             exit(0);
         }
@@ -468,7 +472,7 @@ GMainWindow::GMainWindow(Core::System& system_)
     ConnectMenuEvents();
     ConnectWidgetEvents();
 
-    LOG_INFO(Frontend, "Azahar Version: {} | {}-{}", Common::g_build_fullname, Common::g_scm_branch,
+    LOG_INFO(Frontend, "Mono3DS Version: {} | {}-{}", Common::g_build_fullname, Common::g_scm_branch,
              Common::g_scm_desc);
     std::string build_variant = Common::g_build_variant;
     if (build_variant == "") {
@@ -498,9 +502,10 @@ GMainWindow::GMainWindow(Core::System& system_)
     LOG_INFO(Frontend, "Host Swap: {:.2f} GiB", mem_info.total_swap_memory / f64{1_GiB});
     UpdateWindowTitle();
 
-    QIcon azahar_icon = QIcon(QString::fromStdString(":/icons/default/256x256/azahar.png"));
-    render_window->setWindowIcon(azahar_icon);
-    secondary_window->setWindowIcon(azahar_icon);
+    const QIcon app_icon(QStringLiteral(":/icons/default/mono3ds.png"));
+    setWindowIcon(app_icon);
+    render_window->setWindowIcon(app_icon);
+    secondary_window->setWindowIcon(app_icon);
 
     show();
 
@@ -600,7 +605,20 @@ void GMainWindow::InitializeWidgets() {
         }
     });
 
+#if defined(_WIN32) && defined(HAVE_SDL2)
+    Settings::InputProfile defaults{};
+    for (size_t i = 0; i < defaults.buttons.size(); ++i) {
+        defaults.buttons[i] = InputCommon::GenerateKeyboardParam(QtConfig::default_buttons[i]);
+    }
+    for (size_t i = 0; i < defaults.analogs.size(); ++i) {
+        const auto& k = QtConfig::default_analogs[i];
+        defaults.analogs[i] =
+            InputCommon::GenerateAnalogParamFromKeys(k[0], k[1], k[2], k[3], k[4], 0.5f);
+    }
+    InputCommon::Init(&defaults);
+#else
     InputCommon::Init();
+#endif
     multiplayer_state = new MultiplayerState(system, this, game_list->GetModel(),
                                              ui->action_Leave_Room, ui->action_Show_Room);
     multiplayer_state->setVisible(false);
@@ -1419,7 +1437,7 @@ static std::optional<QDBusObjectPath> HoldWakeLockLinux(u32 window_id = 0) {
     //: TRANSLATORS: This string is shown to the user to explain why Citra needs to prevent the
     //: computer from sleeping
     options.insert(QString::fromLatin1("reason"),
-                   QCoreApplication::translate("GMainWindow", "Azahar is running an application"));
+                   QCoreApplication::translate("GMainWindow", "Mono3DS is running an application"));
     // 0x4: Suspend lock; 0x8: Idle lock
     QDBusReply<QDBusObjectPath> reply =
         xdp.call(QString::fromLatin1("Inhibit"),
@@ -1525,7 +1543,7 @@ bool GMainWindow::LoadROM(const QString& filename) {
 
         case Core::System::ResultStatus::ErrorLoader_ErrorGbaTitle:
             QMessageBox::critical(this, tr("Unsupported application"),
-                                  tr("GBA Virtual Console is not supported by Azahar."));
+                                  tr("GBA Virtual Console is not supported by Mono3DS."));
             break;
 
         case Core::System::ResultStatus::ErrorArticDisconnected:
@@ -1578,6 +1596,24 @@ bool GMainWindow::LoadROM(const QString& filename) {
     game_path = filename;
     game_title_id = title_id;
 
+#ifdef _WIN32
+    // The shared layout picks the verified profile or the conservative LCD policy.
+    // Do not override an explicit custom or per-game layout.
+    auto& layout = Settings::values.layout_option;
+    if (layout.UsingGlobal() && (Mono3DS::active || !Settings::values.swap_screen.GetValue()) &&
+        layout.GetValue() == Settings::LayoutOption::Default &&
+        Settings::values.render_3d.GetValue() == Settings::StereoRenderOption::Off &&
+        !Settings::values.upright_screen.GetValue()) {
+        automatic_mono_layout = true;
+        layout.SetGlobal(false);
+        layout = Settings::LayoutOption::Mono3DS;
+        render_window->OnFramebufferSizeChanged();
+        SyncMenuUISettings();
+        LOG_INFO(Frontend, "Mono3DS layout for {:016X}: {}", title_id,
+                 Mono3DS::active ? "profile" : "universal");
+    }
+#endif
+
     return true;
 }
 
@@ -1602,9 +1638,48 @@ void GMainWindow::BootGame(const QString& filename) {
         return;
     }
 
+#ifdef _WIN32
+    // Check before starting the emulation thread. The SD title ID has a fixed width.
+    for (const auto storage : {FileUtil::UserPath::NANDDir, FileUtil::UserPath::SDMCDir}) {
+        const bool sd = storage == FileUtil::UserPath::SDMCDir;
+        if (sd && !Settings::values.use_virtual_sd) {
+            continue;
+        }
+        const auto missing = config->UnavailableStorage(sd);
+        if (!missing.isEmpty()) {
+            QMessageBox::critical(this, tr("Storage unavailable"),
+                                  tr("Cannot access %1. Reconnect the drive and restart Mono3DS, "
+                                     "or choose an existing folder in Configuration > Storage.")
+                                      .arg(missing));
+            return;
+        }
+        const auto& root = FileUtil::GetUserPath(storage);
+        const QDir dir(QString::fromStdString(root));
+        const auto save_path =
+            sd ? FileSys::ArchiveSource_SDSaveData::GetSaveDataPathFor(root, 0)
+               : FileSys::GetExtSaveDataPath(FileSys::GetExtDataContainerPath(root, true),
+                                             FileSys::ConstructExtDataBinaryPath(0, 0, 0));
+        // Legacy CreateDirectoryW requires room for an additional 8.3 filename.
+        const bool too_long = QString::fromStdString(save_path).size() >= 248;
+        QTemporaryFile probe(dir.filePath(QStringLiteral(".mono-write-XXXXXX")));
+        if (too_long || !dir.mkpath(QStringLiteral(".")) || !probe.open() ||
+            probe.write("1", 1) != 1 || !probe.flush()) {
+            const QString reason = too_long ? tr("The save path is too long for Windows.")
+                                            : tr("Mono3DS cannot write to this storage folder.");
+            QMessageBox::critical(
+                this, tr("Storage unavailable"),
+                tr("%1\n\n%2\n\nClose Mono3DS and move the entire portable folder, including "
+                   "user, to a short writable location such as C:\\Mono3DS. For custom storage, "
+                   "check the NAND and SD folders in Configuration > Storage.")
+                    .arg(reason, QDir::toNativeSeparators(dir.absolutePath())));
+            return;
+        }
+    }
+#endif
+
     show_artic_label = is_artic;
 
-    LOG_INFO(Frontend, "Azahar starting...");
+    LOG_INFO(Frontend, "Mono3DS starting...");
     if (!is_artic) {
         StoreRecentFile(filename); // Put the filename on top of the list
     }
@@ -1838,6 +1913,13 @@ void GMainWindow::ShutdownGame() {
 
     game_path.clear();
     game_title_id = 0;
+
+    // Direct game switches also pass here, without going through OnStopGame.
+    if (automatic_mono_layout) {
+        Settings::values.layout_option.SetGlobal(true);
+        automatic_mono_layout = false;
+        SyncMenuUISettings();
+    }
 
     // Update the GUI
     UpdateMenuState();
@@ -2309,7 +2391,7 @@ void GMainWindow::OnGameListCreateShortcut(u64 program_id, const std::string& ga
     if (CreateShortcutMessagesGUI(this, CREATE_SHORTCUT_MSGBOX_FULLSCREEN_PROMPT, qt_game_title)) {
         arguments = "-f " + arguments;
     }
-    const std::string comment = fmt::format("Start {:s} with the Azahar Emulator", game_title);
+    const std::string comment = fmt::format("Start {:s} with the Mono3DS Emulator", game_title);
     const std::string categories = "Game;Emulator;Qt;";
     const std::string keywords = "3ds;Nintendo;";
 
@@ -2343,7 +2425,7 @@ void GMainWindow::OnGameListDumpRomFS(QString game_path, u64 program_id) {
                 const auto& [base, update] = future_watcher->result();
                 if (base != Loader::ResultStatus::Success) {
                     QMessageBox::critical(
-                        this, QStringLiteral("Azahar"),
+                        this, QStringLiteral("Mono3DS"),
                         tr("Could not dump base RomFS.\nRefer to the log for details."));
                     return;
                 }
@@ -2437,14 +2519,14 @@ void GMainWindow::OnMenuSetUpSystemFiles() {
     QVBoxLayout layout(&dialog);
 
     QLabel label_description(
-        tr("<p>Azahar needs console unique data and firmware files from a real console to be "
+        tr("<p>Mono3DS needs console unique data and firmware files from a real console to be "
            "able to use some of its features.<br>Such files and data can be set up with the <a "
            "href=https://github.com/azahar-emu/ArticSetupTool>Azahar "
            "Artic Setup Tool</a><br>Notes:<ul><li><b>This operation will install console unique "
-           "data to Azahar, do not share your user or nand folders<br>after performing the setup "
-           "process!</b></li><li>While doing the setup process, Azahar will link to the console "
+           "data to Mono3DS, do not share your user or nand folders<br>after performing the setup "
+           "process!</b></li><li>While doing the setup process, Mono3DS will link to the console "
            "running the setup tool. You can unlink the<br>console later from the System tab in the "
-           "emulator configuration menu.</li><li>Do not go online with both Azahar and your 3DS "
+           "emulator configuration menu.</li><li>Do not go online with both Mono3DS and your 3DS "
            "console at the same time after setting up system files,<br>as it could cause "
            "issues.</li><li>Old 3DS setup is needed for the New 3DS setup to work (doing both "
            "setup modes is recommended).</li><li>Both setup modes will work regardless of the "
@@ -2720,10 +2802,10 @@ void GMainWindow::UninstallTitles(
     future_watcher.waitForFinished();
 
     if (failed) {
-        QMessageBox::critical(this, QStringLiteral("Azahar"),
+        QMessageBox::critical(this, QStringLiteral("Mono3DS"),
                               tr("Failed to uninstall '%1'.").arg(failed_name));
     } else if (!future_watcher.isCanceled()) {
-        QMessageBox::information(this, QStringLiteral("Azahar"),
+        QMessageBox::information(this, QStringLiteral("Mono3DS"),
                                  tr("Successfully uninstalled '%1'.").arg(first_name));
         emit InstalledTitlesChanged();
     }
@@ -3781,7 +3863,7 @@ void GMainWindow::OnExtractBundle() {
 void GMainWindow::OnStartVideoDumping() {
     if (Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::Vulkan) {
         QMessageBox::critical(
-            this, QStringLiteral("Azahar"),
+            this, QStringLiteral("Mono3DS"),
             tr("Video dumping is not yet supported when using the Vulkan renderer.")
 #ifdef __APPLE__
                 + QStringLiteral("\n") +
@@ -3794,7 +3876,7 @@ void GMainWindow::OnStartVideoDumping() {
 
     if (Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::Software) {
         QMessageBox::critical(
-            this, QStringLiteral("Azahar"),
+            this, QStringLiteral("Mono3DS"),
             tr("Video dumping is not yet supported when using the Software renderer."));
         ui->action_Dump_Video->setChecked(false);
         return;
@@ -3823,7 +3905,7 @@ void GMainWindow::StartVideoDumping(const QString& path) {
         system.RegisterVideoDumper(dumper);
     } else {
         QMessageBox::critical(
-            this, QStringLiteral("Azahar"),
+            this, QStringLiteral("Mono3DS"),
             tr("Could not start video dumping.<br>Please ensure that the video encoder is "
                "configured correctly.<br>Refer to the log for details."));
         ui->action_Dump_Video->setChecked(false);
@@ -4227,7 +4309,7 @@ void GMainWindow::OnCoreError(Core::System::ResultStatus result, std::string det
     } else if (result == Core::System::ResultStatus::ErrorShaderCacheCrash) {
         title = tr("Shader Cache Crash");
         message =
-            tr("Azahar closed unexpectedly the last time it built the Vulkan shader cache of the "
+            tr("Mono3DS closed unexpectedly the last time it built the Vulkan shader cache of the "
                "current title. The graphics driver may have crashed on one of the cached shaders, "
                "and continuing may crash it again.<br/><br/>To reset the shader cache, "
                "right-click the application in the game list and select "
@@ -4236,12 +4318,12 @@ void GMainWindow::OnCoreError(Core::System::ResultStatus result, std::string det
         error_severity_icon = QMessageBox::Icon::Critical;
     } else if (result == Core::System::ResultStatus::ErrorSavestateBuildMismatch) {
         title = tr("Savestate version mismatch");
-        message = tr("Could not load savestate because it was created on a different Azahar "
+        message = tr("Could not load savestate because it was created on a different Mono3DS "
                      "version:<br/>"
-                     "<b>Azahar %1</b>.<br/><br/>Please read our blog entry <a "
+                     "<b>Mono3DS %1</b>.<br/><br/>Please read our blog entry <a "
                      "href='https://azahar-emu.org/blog/understanding-save-states/'>understanding "
                      "savestates</a> for more information.<br/><br/>To recover your progress, "
-                     "downgrade to <b>Azahar %1</b>, load this savestate and use the application's "
+                     "downgrade to <b>Mono3DS %1</b>, load this savestate and use the application's "
                      "built-in save functionality.")
                       .arg(QString::fromStdString(details));
         error_severity_icon = QMessageBox::Icon::Critical;
@@ -4300,7 +4382,7 @@ bool GMainWindow::ConfirmClose() {
     }
 
     QMessageBox::StandardButton answer =
-        QMessageBox::question(this, QStringLiteral("Azahar"), tr("Would you like to exit now?"),
+        QMessageBox::question(this, QStringLiteral("Mono3DS"), tr("Would you like to exit now?"),
                               QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     return answer != QMessageBox::No;
 }
@@ -4397,7 +4479,7 @@ bool GMainWindow::ConfirmChangeGame() {
     }
 
     auto answer = QMessageBox::question(
-        this, QStringLiteral("Azahar"),
+        this, QStringLiteral("Mono3DS"),
         tr("The application is still running. Would you like to stop emulation?"),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     return answer != QMessageBox::No;
@@ -4626,15 +4708,15 @@ void GMainWindow::OnSwitchDiskResources(VideoCore::LoadCallbackStage stage, std:
 }
 
 void GMainWindow::UpdateWindowTitle() {
-    const QString full_name = QString::fromUtf8(Common::g_build_fullname);
+    const QString full_name = QCoreApplication::applicationVersion();
 
     if (game_title.isEmpty()) {
-        setWindowTitle(QStringLiteral("Azahar %1").arg(full_name));
+        setWindowTitle(QStringLiteral("Mono3DS %1").arg(full_name));
     } else {
-        setWindowTitle(QStringLiteral("Azahar %1 | %2").arg(full_name, game_title));
+        setWindowTitle(QStringLiteral("Mono3DS %1 | %2").arg(full_name, game_title));
         render_window->setWindowTitle(
-            QStringLiteral("Azahar %1 | %2 | %3").arg(full_name, game_title, tr("Primary Window")));
-        secondary_window->setWindowTitle(QStringLiteral("Azahar %1 | %2 | %3")
+            QStringLiteral("Mono3DS %1 | %2 | %3").arg(full_name, game_title, tr("Primary Window")));
+        secondary_window->setWindowTitle(QStringLiteral("Mono3DS %1 | %2 | %3")
                                              .arg(full_name, game_title, tr("Secondary Window")));
     }
 }
@@ -4863,6 +4945,8 @@ int LaunchQtFrontend(int argc, char* argv[]) {
 #endif
 
     QApplication app(argc, argv);
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("Mono3DS"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("v0.2.4-alpha"));
 
     // Required when using .qrc resources from within a static library.
     // See https://doc.qt.io/qt-5/resources.html#using-resources-in-a-library
@@ -4871,6 +4955,7 @@ int LaunchQtFrontend(int argc, char* argv[]) {
     Q_INIT_RESOURCE(theme_colorful_dark);
     Q_INIT_RESOURCE(theme_colorful_midnight_blue);
     Q_INIT_RESOURCE(theme_default);
+    app.setWindowIcon(QIcon(QStringLiteral(":/icons/default/mono3ds.png")));
     Q_INIT_RESOURCE(theme_qdarkstyle);
     Q_INIT_RESOURCE(theme_qdarkstyle_midnight_blue);
 #ifdef ENABLE_QT_TRANSLATION

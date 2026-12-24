@@ -2,9 +2,9 @@
 <resources>
 
     <string name="app_disclaimer">此軟體用於執行 Nintendo 3DS 掌上型遊戲主機之應用程式。本軟體不包含任何遊戲。\n\n在開始模擬之前，請先選取用於儲存 Azahar 使用者資料的資料夾。\n\n這是什麼：\n<a href='https://github.com/azahar-emu/azahar/wiki/Android-User-Data-and-Storage'>Wiki - Azahar Android 使用者資料與儲存空間說明</a></string>
-    <string name="app_notification_channel_description">Azahar 3DS 模擬器通知</string>
-    <string name="app_notification_running">Azahar 正在執行中</string>
-    <string name="app_game_install_description">接下來，您需要選取應用程式資料夾。Azahar 將會顯示該選取資料夾內的所有 3DS ROM 遊戲。\n\nCIA 格式 ROM、更新檔與 DLC 需透過點擊資料夾圖示並選擇「安裝 CIA」單獨進行安裝。</string>
+    <string name="app_notification_channel_description">Mono3DS 3DS 模擬器通知</string>
+    <string name="app_notification_running">Mono3DS 正在執行中</string>
+    <string name="app_game_install_description">接下來，您需要選取應用程式資料夾。Mono3DS 將會顯示該選取資料夾內的所有 3DS ROM 遊戲。\n\nCIA 格式 ROM、更新檔與 DLC 需透過點擊資料夾圖示並選擇「安裝 CIA」單獨進行安裝。</string>
 
     <!-- Home Strings -->
     <string name="grid_menu_core_settings">設定</string>
@@ -15,7 +15,7 @@
     <string name="install_game_content">安裝 CIA 檔案</string>
     <string name="install_game_content_description">安裝應用、更新或 DLC</string>
     <string name="share_log">分享記錄檔</string>
-    <string name="share_log_description">分享 Azahar 的記錄檔以利排查問題</string>
+    <string name="share_log_description">分享 Mono3DS 的記錄檔以利排查問題</string>
     <string name="gpu_driver_manager">GPU 驅動管理器</string>
     <string name="install_gpu_driver">安裝 GPU 驅動</string>
     <string name="install_gpu_driver_description">安裝替代的驅動以獲得更好的效能及精度</string>
@@ -23,15 +23,15 @@
     <string name="custom_driver_not_supported">不支援自訂驅動程式</string>
     <string name="custom_driver_not_supported_description">此裝置暫不支援自訂驅動程式。\n請之後再來檢視您的裝置是否已被支援！</string>
     <string name="custom_driver_non_adreno_warning">偵測到非 Adreno GPU</string>
-    <string name="custom_driver_non_adreno_warning_description">大多數自訂驅動程式都是專為 Qualcomm Adreno GPU 打造，請僅安裝適用於您 GPU 的驅動程式。若驅動程式載入失敗，Azahar 將自動退回使用系統驅動程式。若應用程式發生閃退，請選擇「系統 GPU 驅動程式」。</string>
+    <string name="custom_driver_non_adreno_warning_description">大多數自訂驅動程式都是專為 Qualcomm Adreno GPU 打造，請僅安裝適用於您 GPU 的驅動程式。若驅動程式載入失敗，Mono3DS 將自動退回使用系統驅動程式。若應用程式發生閃退，請選擇「系統 GPU 驅動程式」。</string>
     <string name="share_log_not_found">未找到記錄檔</string>
     <string name="select_games_folder">選擇應用資料夾</string>
-    <string name="select_games_folder_description">允許 Azahar 載入應用程式清單</string>
+    <string name="select_games_folder_description">允許 Mono3DS 載入應用程式清單</string>
     <string name="about">關於</string>
     <string name="citra_description">一款開源的 3DS 模擬器\n採用 GPLv3 或更新版本授權條款</string>
     <string name="about_description">構建版本、貢獻者以及更多</string>
     <string name="games_dir_selected">已選擇應用目錄</string>
-    <string name="select_citra_user_folder_home_description">更改 Azahar 用於載入應用的相關檔案</string>
+    <string name="select_citra_user_folder_home_description">更改 Mono3DS 用於載入應用的相關檔案</string>
     <string name="theme_and_color_description">更改應用程式的外觀</string>
     <string name="install_cia_title">安裝 CIA</string>
 
@@ -59,12 +59,12 @@
     <string name="copied_to_clipboard">已複製到剪貼簿</string>
     <string name="contributors">貢獻者</string>
     <string name="contributors_description">使 Azahar 得以實現的貢獻者</string>
-    <string name="licenses_description">Azahar 安卓版使用的專案</string>
+    <string name="licenses_description">Mono3DS 安卓版使用的專案</string>
     <string name="build">構建版本</string>
     <string name="licenses">許可證</string>
     <!-- Setup strings -->
     <string name="welcome">歡迎！</string>
-    <string name="welcome_description"><![CDATA[瞭解如何設定 <b>Azahar</b> 並進行模擬。]]></string>
+    <string name="welcome_description"><![CDATA[瞭解如何設定 <b>Mono3DS</b> 並進行模擬。]]></string>
     <string name="get_started">開始</string>
     <string name="step_complete">完成！</string>
     <string name="games">應用</string>
@@ -76,17 +76,17 @@
     <string name="notifications_permission_description">請點擊下方按鈕以授予通知權限。</string>
     <string name="give_permission">授予權限</string>
     <string name="notification_warning">略過授予通知權限？</string>
-    <string name="notification_warning_description">Azahar 將無法通知您重要資訊。</string>
-    <string name="filesystem_permission_warning_description">Azahar 需要管理此裝置上檔案的權限，以便儲存與管理其資料。\n\n請在繼續之前授予「檔案系統」存取權限。</string>
+    <string name="notification_warning_description">Mono3DS 將無法通知您重要資訊。</string>
+    <string name="filesystem_permission_warning_description">Mono3DS 需要管理此裝置上檔案的權限，以便儲存與管理其資料。\n\n請在繼續之前授予「檔案系統」存取權限。</string>
     <string name="camera_permission">相機</string>
     <string name="camera_permission_description">在下方授予相機存取權限，以模擬 3DS 的相機鏡頭。</string>
     <string name="microphone_permission">麥克風</string>
     <string name="microphone_permission_description">在下方授予麥克風存取權限，以模擬 3DS 的麥克風。</string>
     <string name="filesystem_permission">檔案系統</string>
-    <string name="filesystem_permission_description">在下方授予檔案系統存取權限，以允許 Azahar 儲存檔案。</string>
+    <string name="filesystem_permission_description">在下方授予檔案系統存取權限，以允許 Mono3DS 儲存檔案。</string>
     <string name="lan_permission">區域網路存取</string>
     <string name="lan_permission_description">授予區域網路存取權限，以便連線至真實 3DS 主機進行系統設定及其他功能。</string>
-    <string name="lan_warning_description">Azahar 需要區域網路存取權限，才能連線至真實 3DS 主機進行系統設定及其他功能。</string>
+    <string name="lan_warning_description">Mono3DS 需要區域網路存取權限，才能連線至真實 3DS 主機進行系統設定及其他功能。</string>
     <string name="permission_denied">授權遭拒</string>
     <string name="add_games_warning">跳過選擇應用資料夾？</string>
     <string name="add_games_warning_description">如果未選擇資料夾，軟體將不會顯示在應用程式清單中。</string>
@@ -105,15 +105,15 @@
     <string name="use_prior_lime3ds_directory">使用先前的 Lime3DS 目錄</string>
     <string name="select">選擇</string>
     <string name="cannot_skip">您不能跳過設定使用者資料夾</string>
-    <string name="cannot_skip_directory_description">此步驟是 Azahar 正常執行所必需的。請選擇一個目錄，然後才可繼續。</string>
+    <string name="cannot_skip_directory_description">此步驟是 Mono3DS 正常執行所必需的。請選擇一個目錄，然後才可繼續。</string>
     <string name="selecting_user_directory_without_write_permissions">您已失去<a href="https://github.com/azahar-emu/azahar/wiki/Android-User-Data-and-Storage">使用者資料</a>目錄（用於儲存遊戲存檔與其他資訊）的寫入權限。這可能在部分應用程式或 Android 系統更新後發生。請重新選取該目錄以恢復權限，才能繼續使用。</string>
     <string name="invalid_selection">選取無效</string>
     <string name="invalid_user_directory">使用者目錄選取無效。\n請重新選取使用者目錄，並確保是從裝置儲存空間的根目錄瀏覽進入。</string>
-    <string name="filesystem_permission_lost">Azahar 已失去管理此裝置上檔案的權限。這通常會在應用程式更新或 Android 系統更新後發生。請在下一個畫面重新授予此權限以繼續使用本 App。</string>
-    <string name="lan_permission_lost">Azahar 已失去區域網路存取權限。這可能在部分應用程式或 Android 系統更新後發生。請在下一畫面重新授予此權限以繼續使用應用程式。</string>
+    <string name="filesystem_permission_lost">Mono3DS 已失去管理此裝置上檔案的權限。這通常會在應用程式更新或 Android 系統更新後發生。請在下一個畫面重新授予此權限以繼續使用本 App。</string>
+    <string name="lan_permission_lost">Mono3DS 已失去區域網路存取權限。這可能在部分應用程式或 Android 系統更新後發生。請在下一畫面重新授予此權限以繼續使用應用程式。</string>
     <string name="lan_permission_manual">請授予「鄰近裝置」權限。</string>
     <string name="set_up_theme_settings">主題設定</string>
-    <string name="setup_theme_settings_description">配置您的 Azahar 主題偏好。</string>
+    <string name="setup_theme_settings_description">配置您的 Mono3DS 主題偏好。</string>
     <string name="setup_set_theme">設定主題</string>
 
     <!-- Search Strings -->
@@ -176,7 +176,7 @@
     <string name="setup_system_files_preamble"><![CDATA[Azahar 需要來自真實掌機的獨有資料和韌體檔案才能使用其部分功能。此類檔案和資料可透過 <a href=https://github.com/azahar-emu/ArticSetupTool>Azahar Artic 設定工具</a>進行設定。<br>注意：<ul><li><b>此操作會將掌機獨有資料安裝到 Azahar，執行設定過程後請勿共享您的使用者或 nand 資料夾！</b></li><li>在執行設定過程時，Azahar 將關聯到執行設定工具的掌機。您可以隨時從模擬器配置選單的“系統檔案”分頁標籤中取消關聯掌機。</li><li>設定系統檔案後，請勿同時使用 Azahar 和 3DS 掌機連線上網，因為這可能會導致問題。</li><li>New 3DS 設定需要先進行舊版 3DS 設定才能運作（建議兩種設定模式都執行）。</li><li>無論執行設定工具的掌機型號如何，兩種設定模式均可運作。</li></ul>]]></string>
     <string name="setup_system_files_detect">正在獲取當前系統檔案狀態，請稍候...</string>
     <string name="delete_system_files">取消關聯掌機獨有資料</string>
-    <string name="delete_system_files_description"><![CDATA[此操作將取消您真實掌機與 Azahar 的關聯，並產生以下後果：<br><ul><li>您的 OTP、SecureInfo 和 LocalFriendCodeSeed 檔案將從 Azahar 中刪除。</li><li>您的好友清單將被重設，並且登出 NNID/PNID 帳戶。</li><li>透過 Azahar 獲得的系統檔案和 eshop 數位版遊戲軟體將無法存取，直到再次關聯同一掌機（儲存的資料不會遺失）。</ul><br>是否繼續？</li>]]></string>
+    <string name="delete_system_files_description"><![CDATA[此操作將取消您真實掌機與 Mono3DS 的關聯，並產生以下後果：<br><ul><li>您的 OTP、SecureInfo 和 LocalFriendCodeSeed 檔案將從 Mono3DS 中刪除。</li><li>您的好友清單將被重設，並且登出 NNID/PNID 帳戶。</li><li>透過 Mono3DS 獲得的系統檔案和 eshop 數位版遊戲軟體將無法存取，直到再次關聯同一掌機（儲存的資料不會遺失）。</ul><br>是否繼續？</li>]]></string>
     <string name="setup_system_files_o3ds">舊版 3DS 設定</string>
     <string name="setup_system_files_n3ds">New 3DS 設定</string>
     <string name="setup_system_files_possible">可以進行設定。</string>
@@ -373,7 +373,7 @@
     <string name="renderer_debug">除錯轉譯器</string>
     <string name="renderer_debug_description">記錄更多與圖形相關的除錯資訊。啟用後，遊戲效能將顯著降低。</string>
     <string name="instant_debug_log">每條訊息都即時重新整理記錄輸出</string>
-    <string name="instant_debug_log_description">立即將除錯記錄寫入檔案。如果 Azahar 當機並且記錄檔輸出被截斷，請使用此選項。</string>
+    <string name="instant_debug_log_description">立即將除錯記錄寫入檔案。如果 Mono3DS 當機並且記錄檔輸出被截斷，請使用此選項。</string>
     <string name="delay_start_lle_modules">使用 LLE 模組延遲啟動</string>
     <string name="delay_start_lle_modules_description">當 LLE 模組啟用時延遲應用的啟動。</string>
     <string name="deterministic_async_operations">確定性非同步操作</string>
@@ -432,7 +432,7 @@
     <string name="setting_not_editable">您現在不能編輯此項</string>
     <string name="setting_disabled">設定已停用</string>
     <string name="setting_disabled_description_incompatible_setting">由於另一項設定目前不是適用值，因此此設定已被停用。</string>
-    <string name="setting_disabled_description_angle">無法變更轉譯器，因為此裝置使用 ANGLE 執行 OpenGL，目前與 Azahar 不相容。將強制使用 Vulkan。</string>
+    <string name="setting_disabled_description_angle">無法變更轉譯器，因為此裝置使用 ANGLE 執行 OpenGL，目前與 Mono3DS 不相容。將強制使用 Vulkan。</string>
     <string name="setting_not_editable_description">在遊戲執行時此項不能更改。</string>
     <string name="auto_select">自動選擇</string>
     <string name="start">開始</string>
@@ -469,7 +469,7 @@
     <string name="loader_error_applying_patches_description">向應用程式套用補丁時發生未預期的錯誤。請查看記錄檔以取得詳細資訊。</string>
     <string name="loader_error_patch_wrong_application">無法套用補丁，因為該補丁是為不同的應用程式所設計。請確認補丁對應正確的應用程式 ID、發行區域與版本。</string>
     <string name="loader_error_encrypted">您的 ROM 是加密的</string>
-    <string name="loader_error_encrypted_description"><![CDATA[Azahar 不支援未解密的加密應用程式。請閱讀我們的 <a href="https://azahar-emu.org/blog/game-loading-changes/">官方部落格文章</a> 瞭解更多資訊。]]></string>
+    <string name="loader_error_encrypted_description"><![CDATA[Mono3DS 不支援未解密的加密應用程式。請閱讀我們的 <a href="https://azahar-emu.org/blog/game-loading-changes/">官方部落格文章</a> 瞭解更多資訊。]]></string>
     <string name="loader_error_file_not_found">ROM 檔案不存在</string>
     <string name="no_game_present">目前沒有可啟動的遊戲！</string>
     <string name="invalid_rom">無效的 ROM 映像檔</string>
@@ -523,7 +523,7 @@
     <string name="emulation_switch_screen_layout">螢幕布局</string>
     <string name="emulation_switch_portrait_layout">縱向螢幕布局</string>
     <string name="emulation_secondary_display_enable">啟用副螢幕顯示</string>
-    <string name="emulation_secondary_display_enable_description">若停用，將由 Android 系統自行管理外接顯示螢幕。若啟用且已連接多個螢幕，您可以在「模擬快捷選單」中選取 Azahar 要使用的螢幕。</string>
+    <string name="emulation_secondary_display_enable_description">若停用，將由 Android 系統自行管理外接顯示螢幕。若啟用且已連接多個螢幕，您可以在「模擬快捷選單」中選取 Mono3DS 要使用的螢幕。</string>
     <string name="emulation_switch_secondary_layout">副螢幕版型配置</string>
     <string name="emulation_secondary_display_management">副螢幕管理</string>
     <string name="emulation_select_secondary_display">選取顯示螢幕</string>
@@ -596,7 +596,7 @@
     <string name="write_permission_needed">您需要允許 Azahar 對外部儲存空間進行讀寫存取，以便模擬器正常工作。</string>
     <string name="load_settings">正在載入設定…</string>
 
-    <string name="external_storage_not_mounted">需要可用的外部儲存才能使用 Azahar</string>
+    <string name="external_storage_not_mounted">需要可用的外部儲存才能使用 Mono3DS</string>
 
     <string name="select_dir">選擇此目錄</string>
     <string name="empty_gamelist">找不到遊戲檔案或尚未新增遊戲目錄。</string>
@@ -626,11 +626,11 @@
     <!-- Camera -->
     <string name="camera_select_image">選取相機靜態圖片</string>
     <string name="camera">相機</string>
-    <string name="camera_permission_needed">Azahar 需要存取您的相機以模擬 3DS 的相機鏡頭。\n\n或者，您也可以在相機設定中將「影像來源」設定為「靜態圖片」。</string>
+    <string name="camera_permission_needed">Mono3DS 需要存取您的相機以模擬 3DS 的相機鏡頭。\n\n或者，您也可以在相機設定中將「影像來源」設定為「靜態圖片」。</string>
 
     <!-- Microphone -->
     <string name="microphone">麥克風</string>
-    <string name="microphone_permission_needed">Azahar 需要存取您的麥克風以模擬 3DS 麥克風。\n\n或者，您也可以在音效設定中更改「音訊輸入裝置」。</string>
+    <string name="microphone_permission_needed">Mono3DS 需要存取您的麥克風以模擬 3DS 麥克風。\n\n或者，您也可以在音效設定中更改「音訊輸入裝置」。</string>
 
     <!-- Core Errors -->
     <string name="abort_button">中止</string>
@@ -647,8 +647,8 @@
     <string name="invalid_system_mode">無效的系統模式</string>
     <string name="invalid_system_mode_message">必須在系統設定中開啟「New 3DS 模式」方可載入 New 3DS 專屬遊戲軟體。</string>
     <string name="shader_cache_crash">著色器快取閃退</string>
-    <string name="shader_cache_crash_message">Azahar 上次為目前遊戲建立著色器快取時意外關閉。圖形驅動程式可能在編譯其中一個快取著色器時發生當機，若繼續執行可能會再次閃退。&lt;br/&gt;&lt;br/&gt;若要重設著色器快取，請在應用程式清單中長按該應用程式，點選 &lt;b&gt;刪除著色器快取&lt;/b&gt;，並選擇 &lt;b&gt;Vulkan&lt;/b&gt;。</string>
-    <string name="savestate_build_mismatch_message"><![CDATA[無法載入即時存檔，因為該存檔是由不同版本的 Azahar 所建立：<br/><b>Azahar %1$s</b>。<br/><br/>請參閱我們的部落格文章 <a href=\"https://azahar-emu.org/blog/understanding-save-states/\">認識即時存檔（understanding savestates）</a> 以了解更多資訊。<br/><br/>若要救回遊戲進度，請先降級至 <b>Azahar %1$s</b>，載入此即時存檔後，改用遊戲／應用程式內建的存檔功能儲存進度。]]></string>
+    <string name="shader_cache_crash_message">Mono3DS 上次為目前遊戲建立著色器快取時意外關閉。圖形驅動程式可能在編譯其中一個快取著色器時發生當機，若繼續執行可能會再次閃退。&lt;br/&gt;&lt;br/&gt;若要重設著色器快取，請在應用程式清單中長按該應用程式，點選 &lt;b&gt;刪除著色器快取&lt;/b&gt;，並選擇 &lt;b&gt;Vulkan&lt;/b&gt;。</string>
+    <string name="savestate_build_mismatch_message"><![CDATA[無法載入即時存檔，因為該存檔是由不同版本的 Mono3DS 所建立：<br/><b>Mono3DS %1$s</b>。<br/><br/>請參閱我們的部落格文章 <a href=\"https://azahar-emu.org/blog/understanding-save-states/\">認識即時存檔（understanding savestates）</a> 以了解更多資訊。<br/><br/>若要救回遊戲進度，請先降級至 <b>Mono3DS %1$s</b>，載入此即時存檔後，改用遊戲／應用程式內建的存檔功能儲存進度。]]></string>
 
     <!-- Disk Shader Cache -->
     <string name="preparing_shaders">正在準備著色器</string>
@@ -730,7 +730,7 @@
     <plurals name="cia_install_toast">
         <item quantity="other">正在安裝 %d 個檔案。請查看通知以了解詳情。</item>
     </plurals>
-    <string name="cia_install_notification_channel_description">CIA 安裝期間的 Azahar 通知</string>
+    <string name="cia_install_notification_channel_description">CIA 安裝期間的 Mono3DS 通知</string>
     <string name="cia_install_notification_title">正在安裝 CIA 檔案</string>
     <string name="cia_install_notification_installing">正在安裝 %1$s (%2$d/%3$d)</string>
     <string name="cia_install_notification_success_title">CIA 檔案安裝成功</string>
@@ -739,7 +739,7 @@
     <string name="cia_install_error_aborted">“%s”的安裝中斷。
 \n詳情請參閱記錄檔</string>
     <string name="cia_install_error_invalid">“%s”不是有效的 CIA 檔案</string>
-    <string name="cia_install_error_encrypted">“%s”必須先解密才能與 Azahar 一起使用。\n 需要一臺真正的 3DS 掌機</string>
+    <string name="cia_install_error_encrypted">“%s”必須先解密才能與 Mono3DS 一起使用。\n 需要一臺真正的 3DS 掌機</string>
     <string name="cia_install_error_unknown">安裝“%s”時出現未知錯誤。
 \n詳情請參閱記錄檔</string>
 

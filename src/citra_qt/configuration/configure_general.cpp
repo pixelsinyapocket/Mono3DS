@@ -153,7 +153,7 @@ void ConfigureGeneral::ResetDefaults() {
     ui->button_reset_defaults->setEnabled(false);
     QMessageBox::StandardButton answer = QMessageBox::question(
         this, QStringLiteral("Azahar"),
-        tr("Are you sure you want to <b>reset your settings</b> and close Azahar?"),
+        tr("Are you sure you want to <b>reset your settings</b> and close Mono3DS?"),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
 
     if (answer == QMessageBox::No) {

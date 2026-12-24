@@ -408,6 +408,7 @@ private:
 
     // Whether emulation is currently running in Citra.
     bool emulation_running = false;
+    bool automatic_mono_layout = false;
     std::unique_ptr<EmuThread> emu_thread;
     // The title of the game currently running
     QString game_title;

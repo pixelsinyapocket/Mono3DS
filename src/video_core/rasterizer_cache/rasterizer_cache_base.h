@@ -92,6 +92,7 @@ public:
 
     /// Perform hardware accelerated memory fill according to the provided configuration
     bool AccelerateFill(const Pica::MemoryFillConfig& config);
+    bool IsBlackFill(PAddr addr, u32 size);
 
     /// Returns a reference to the surface object assigned to surface_id
     Surface& GetSurface(SurfaceId surface_id);

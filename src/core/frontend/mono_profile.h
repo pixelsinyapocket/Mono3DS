@@ -27,14 +27,17 @@ enum class State {
     Options,
     CommandGap,
     BattleBag,
-    BattleParty
+    BattleParty,
+    PauseSubmenu
 };
 
-enum class Original { Overlay, Primary, Both, BattleOverlay };
+enum class Original { Overlay, Primary, Both, BattleOverlay, Centered };
 inline std::atomic<Original> original{Original::Overlay};
 
 constexpr Original Presentation(State state) {
     switch (state) {
+    case State::PauseSubmenu:
+        return Original::Centered;
     case State::BattleBag:
     case State::BattleParty:
         return Original::BattleOverlay;
@@ -58,6 +61,7 @@ constexpr bool ShowTouch(State state) {
     case State::BattleActions:
     case State::Moves:
     case State::NativeMenu:
+    case State::PauseSubmenu:
     case State::Menu:
     case State::BattleBag:
     case State::BattleParty:
@@ -81,12 +85,27 @@ struct Profile {
     u32 text_size;
     u64 text_id;
     std::array<u32, 5> addresses;
+    u32 cursor;
+    u32 max_move;
 };
 
 inline constexpr Profile pokemon_y{0x0004000000055E00ULL,
                                    0x43bedc,
                                    0x44aaed65f8bc70c9ULL,
-                                   {0x623900, 0x623700, 0x623ae4, 0x623b04, 0x5d111c}};
+                                   {0x623900, 0x623700, 0x623ae4, 0x623b04, 0x5d111c},
+                                   0x623890, 617};
+inline constexpr Profile alpha_sapphire{0x000400000011C500ULL,
+                                        0x4795fc,
+                                        0x0f6e39f8e8aa1b4fULL,
+                                        {0x66f5f0, 0x66f3f0, 0x66f7d4, 0x66f7f4, 0x617434},
+                                        0x66f580, 621};
+
+constexpr const Profile* FindProfile(u64 title) {
+    for (auto* candidate : {&pokemon_y, &alpha_sapphire})
+        if (candidate->title == title)
+            return candidate;
+    return nullptr;
+}
 
 // FNV-1a build identifier, computed once on load. No game bytes are stored.
 inline u64 TextId(std::span<const u8> code) {
@@ -98,7 +117,7 @@ inline u64 TextId(std::span<const u8> code) {
 
 // Guest UI parameters sampled in the English opening sequence, Aquacorde Town
 // and Shauna battle. Match combinations: individual values recur across menus.
-constexpr State Classify(const std::array<u32, 5>& words) {
+constexpr State ClassifyY(const std::array<u32, 5>& words) {
     const auto [a, b, c, d, layers] = words;
     if ((a == 0x43200000 || a == 0x42a00000) && b == 0x41880000 && c == 0x43200000 && d == c &&
         layers == 4)
@@ -138,6 +157,27 @@ constexpr State Classify(const std::array<u32, 5>& words) {
         if (!a || a == 0x3f800000)
             return State::Pokedex;
     }
+    return State::Unknown;
+}
+
+// Alpha Sapphire's field Bag shares Y's Pokedex parameters. Battle commands
+// use the live cursor below, since the move grid and Bag categories coincide.
+constexpr State ClassifySapphire(const std::array<u32, 5>& words) {
+    const auto [a, b, c, d, layers] = words;
+    if (layers == 4 && b == 0x3f800000) {
+        if (a == 0x43090000 && c == 0x43860000 && d == 0x42000000)
+            return State::Field;
+        if (a == 0xc2d20000 && c == 0x43020000 && d == 0x41a00000)
+            return State::Menu;
+    }
+    if (layers != 3)
+        return State::Unknown;
+    if (a == 0x3f800000 && b == 0x3f800000 && c == 0x43980000 && d == 0x41800000)
+        return State::Bag;
+    if (a == 0x43a4ffff && b == 0x3f48c8ca && !c && !d)
+        return State::Party;
+    if (a == 0x3f800000 && b == 0x40400000)
+        return State::Animation;
     return State::Unknown;
 }
 
@@ -183,7 +223,7 @@ struct Detector {
         return !(address & 3) && address >= 0x08000000 && address < 0x08dff000;
     }
 
-    // Y build above: heap directory -> battle heap -> first allocation.
+    // Both verified builds: heap directory -> battle heap -> first allocation.
     // Both battler lists point back to this context. Never retain a guest pointer
     // for a later read, even when the allocator reuses a previous battle's address.
     template <typename Read>
@@ -226,7 +266,7 @@ struct Detector {
             if (!value || value != record(mirror + 0x116 + i * 14))
                 return false;
             const u32 id = *value & 65535, pp = (*value >> 16) & 255, max_pp = *value >> 24;
-            if (*value && (!id || id > last_move || !max_pp || max_pp > 64 || pp > max_pp))
+            if (*value && (!id || id > profile->max_move || !max_pp || max_pp > 64 || pp > max_pp))
                 return false;
             result[i] = *value;
         }
@@ -238,22 +278,26 @@ struct Detector {
         return true;
     }
 
-    // Only replace the observed six-entry arrangement. The allocation moves
-    // when a submenu returns. Other counts and invalid pointers use original UI.
+    // Reacquire the command list on each return. Sapphire's early menu has
+    // six cells but bit 5 clear (empty lower right). Other layouts stay original.
     template <typename Read>
-    bool SixCommands(Read& read) const {
+    bool KnownCommands(Read& read) const {
         const auto valid = [](u32 address) {
             return !(address & 3) && address >= 0x08000000 && address < 0x08dfff00;
         };
-        const auto owner = read(0x824cadc).value_or(0);
-        if (!valid(owner))
+        const bool sapphire = profile == &alpha_sapphire;
+        const auto owner = read(sapphire ? 0x08000768 : 0x824cadc).value_or(0);
+        if (!valid(owner) || (sapphire && owner < 0x08000160))
             return false;
-        const auto list = read(owner + 0x6c).value_or(0);
+        const auto list = read(sapphire ? owner - 0x120 : owner + 0x6c).value_or(0);
         if (!valid(list) || read(list + 16).value_or(0) != 6)
             return false;
+        if (sapphire && (read(owner - 0x160) != owner || read(list) != owner))
+            return false;
         const auto cursor = read(list + 20).value_or(~0u);
-        return (cursor & 255) < 6 && ((cursor >> 8) & 255) < 6 && (cursor >> 16) == 0x300 &&
-               read(list + 24).value_or(0) == ~0u;
+        const unsigned rows = sapphire ? 5 : 6;
+        return (cursor & 255) < rows && ((cursor >> 8) & 255) < rows && (cursor >> 16) == 0x300 &&
+               read(list + 24).value_or(0) == (sapphire ? 0xffffffdfu : ~0u);
     }
 
     // Sample every third VBlank. A manual toggle lasts until
@@ -271,8 +315,9 @@ struct Detector {
             }
             words[i] = *value;
         }
-        State next = Classify(words);
-        if (next == State::Menu && SixCommands(read))
+        const bool sapphire = profile == &alpha_sapphire;
+        State next = sapphire ? ClassifySapphire(words) : ClassifyY(words);
+        if (next == State::Menu && KnownCommands(read))
             next = State::NativeMenu;
         const u32 context = BattleContext(read);
         const bool changed_battle = context != battle;
@@ -290,8 +335,8 @@ struct Detector {
 
         if (next == State::BattleActions || next == State::Moves ||
             (context && next == State::Unknown)) {
-            const auto x = read(0x623890);
-            const auto y = read(0x6238a0);
+            const auto x = read(profile->cursor);
+            const auto y = read(profile->cursor + 0x10);
             // Reacquire from the live cursor even if the layer count or UI
             // parameters differ. Do not infer battle controls from a heap alone.
             if (context && next == State::Unknown && x && y) {
@@ -333,22 +378,43 @@ struct Detector {
             next = State::BattleBag;
         if (context && next == State::Party)
             next = State::BattleParty;
+        const State observed = next;
+        // Only a verified field pause can start this chain. Nested pages may
+        // have no signature of their own. Keep one surface until the field,
+        // X menu or a battle returns, without treating boot as a submenu.
+        if (!context && (current == State::NativeMenu || current == State::PauseSubmenu)) {
+            switch (next) {
+            case State::Party:
+            case State::Bag:
+            case State::Trainer:
+            case State::Confirmation:
+            case State::Options:
+            case State::Pokedex:
+            case State::Keyboard:
+            case State::Menu:
+            case State::Unknown:
+                next = State::PauseSubmenu;
+                break;
+            default:
+                break;
+            }
+        }
         if (pending != next) {
             pending = next;
             stable = 0;
         }
         // Extra samples accelerate verified UI transitions only. Keep the
         // original fade, command-gap and ambiguous menu debounce in real time.
-        if (!regular && (next == State::Unknown || next == State::CommandGap ||
-                         next == State::Menu))
+        if (!regular && (observed == State::Unknown || observed == State::CommandGap ||
+                         observed == State::Menu))
             return false;
         // Ignore short gaps during fades and the transient move graphics
         // the game draws when entering and leaving the action menu.
-        const bool bag = next == State::Bag || next == State::BattleBag;
+        const bool bag = observed == State::Bag || observed == State::BattleBag;
         const unsigned threshold = next == State::Field        ? 5
-                                   : next == State::Menu       ? 5
+                                   : observed == State::Menu   ? 5
                                    : next == State::CommandGap ? 9
-                                   : next == State::Unknown    ? 7
+                                   : observed == State::Unknown ? 7
                                    : bag                       ? 6
                                    : next == State::Moves      ? 3
                                                                : 2;
@@ -364,6 +430,10 @@ inline Detector detector;
 inline Navigation navigation;
 
 inline void ClearPresentation() {
+    pause_rows = detector.profile == &alpha_sapphire ? 5 : 6;
+    detected = Screens::Dual;
+    manual = Screens::Auto;
+    cursor_override = false;
     original = Original::Overlay;
     panel = Panel::Full;
     displayed = Panel::Full;
@@ -377,5 +447,4 @@ inline void ClearPresentation() {
 
 inline u32 process_id{};
 inline bool refresh{};
-inline std::atomic_bool active{};
 } // namespace Mono3DS

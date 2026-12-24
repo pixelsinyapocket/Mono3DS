@@ -201,6 +201,7 @@ public:
 
     /// Signal that a touch released event has occurred (e.g. mouse click released)
     void TouchReleased();
+    bool IsTouchHeld() const;
 
     /**
      * Signal that a touch movement event has occurred (e.g. mouse was moved over the emu window)

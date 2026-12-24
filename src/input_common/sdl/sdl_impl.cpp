@@ -366,12 +366,24 @@ Common::ParamPackage SDLState::GetSDLControllerAnalogBindByGUID(
 }
 
 void SDLState::InitJoystick(int joystick_index) {
+    // Startup enumeration and SDL device-added events may describe the same instance.
+    const auto instance = SDL_JoystickGetDeviceInstanceID(joystick_index);
+    if (instance < 0 || GetSDLJoystickBySDLID(instance)) {
+        return;
+    }
     SDL_Joystick* sdl_joystick = nullptr;
     SDL_GameController* sdl_gamecontroller = nullptr;
     if (SDL_IsGameController(joystick_index)) {
         sdl_gamecontroller = SDL_GameControllerOpen(joystick_index);
         if (sdl_gamecontroller) {
-            sdl_joystick = SDL_GameControllerGetJoystick(sdl_gamecontroller);
+            // SDLJoystick owns both handles. Acquire its own joystick reference.
+            sdl_joystick = SDL_JoystickOpen(joystick_index);
+            if (!sdl_joystick) {
+                SDL_GameControllerClose(sdl_gamecontroller);
+            } else {
+                LOG_INFO(Input, "SDL controller connected: {} (instance {})",
+                         SDL_GameControllerName(sdl_gamecontroller), instance);
+            }
         }
     } else {
         sdl_joystick = SDL_JoystickOpen(joystick_index);
@@ -398,7 +410,10 @@ void SDLState::InitJoystick(int joystick_index) {
                                  [](const auto& joystick) { return !joystick->GetSDLJoystick(); });
     if (it != joystick_guid_list->end()) {
         (*it)->SetSDLJoystick(sdl_joystick, sdl_gamecontroller);
-        joystick_vector->emplace_back(*it);
+        if (std::find(joystick_vector->begin(), joystick_vector->end(), *it) ==
+            joystick_vector->end()) {
+            joystick_vector->emplace_back(*it);
+        }
         return;
     }
     const int port = static_cast<int>(joystick_guid_list->size());
@@ -830,6 +845,11 @@ SDLState::SDLState() {
 
     SDL_AddEventWatch(&SDLEventWatcher, this);
 
+    // Because the events for joystick connection happens before we have our event watcher
+    // added, we can just open all the joysticks right here
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+        InitJoystick(i);
+    }
     initialized = true;
     if (start_thread) {
         poll_thread = std::thread([this] {
@@ -841,11 +861,6 @@ SDLState::SDLState() {
             }
         });
     }
-    // Because the events for joystick connection happens before we have our event watcher
-    // added, we can just open all the joysticks right here
-    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
-        InitJoystick(i);
-    }
 }
 
 SDLState::~SDLState() {
@@ -854,12 +869,13 @@ SDLState::~SDLState() {
     UnregisterFactory<AnalogDevice>("sdl");
     UnregisterFactory<MotionDevice>("sdl");
     UnregisterFactory<TouchDevice>("sdl");
-    CloseJoysticks();
     SDL_DelEventWatch(&SDLEventWatcher, this);
-
     initialized = false;
     if (start_thread) {
         poll_thread.join();
+    }
+    CloseJoysticks();
+    if (start_thread) {
         SDL_QuitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER);
     }
 }

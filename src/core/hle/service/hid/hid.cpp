@@ -220,8 +220,6 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
 
         const InputOverride input = GetInputOverride();
         state.hex |= input.buttons;
-        auto& navigation = Mono3DS::navigation;
-        const bool menu_touch = navigation.Poll(state);
 
         // Get current circle pad position and update circle pad direction
         float circle_pad_x_f, circle_pad_y_f;
@@ -240,6 +238,14 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
                 std::clamp<s16>(input.circle_pad_x, -MAX_CIRCLEPAD_POS, MAX_CIRCLEPAD_POS);
             circle_pad_new_y =
                 std::clamp<s16>(input.circle_pad_y, -MAX_CIRCLEPAD_POS, MAX_CIRCLEPAD_POS);
+        }
+        // Route mapped input before averaging or generating guest circle-pad bits.
+        auto& navigation = Mono3DS::navigation;
+        const auto previous_panel = navigation.last;
+        const bool menu_touch = navigation.Poll(state, circle_pad_new_x, circle_pad_new_y);
+        if (previous_panel == Mono3DS::Panel::Full && navigation.last != previous_panel) {
+            std::fill(circle_pad_old_x.begin(), circle_pad_old_x.end(), 0);
+            std::fill(circle_pad_old_y.begin(), circle_pad_old_y.end(), 0);
         }
         s16 circle_pad_x = (circle_pad_new_x +
                             std::accumulate(circle_pad_old_x.begin(), circle_pad_old_x.end(), 0)) /

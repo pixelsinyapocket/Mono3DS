@@ -72,6 +72,11 @@ public:
         return false;
     }
 
+    // Query only existing cache ownership. Never resolve or download a surface.
+    virtual bool IsBlackFill(PAddr, u32) {
+        return false;
+    }
+
     /// Attempt to draw using hardware shaders
     virtual bool AccelerateDrawBatch([[maybe_unused]] bool is_indexed) {
         return false;

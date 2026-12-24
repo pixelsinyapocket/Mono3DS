@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <QDir>
 #include <QKeySequence>
 #include <QSettings>
 #include <QVariant>
@@ -500,6 +501,16 @@ void QtConfig::ReadCoreValues() {
     qt_config->endGroup();
 }
 
+// An unplugged custom drive must not silently redirect saves to the default folder.
+QString QtConfig::UnavailableStorage(bool sd) const {
+    const auto type = sd ? FileUtil::UserPath::SDMCDir : FileUtil::UserPath::NANDDir;
+    if (Settings::values.use_custom_storage &&
+        FileUtil::GetUserPath(type) == FileUtil::GetDefaultUserPath(type)) {
+        return sd ? missing_sdmc : missing_nand;
+    }
+    return {};
+}
+
 void QtConfig::ReadDataStorageValues() {
     qt_config->beginGroup(QStringLiteral("Data Storage"));
 
@@ -514,8 +525,15 @@ void QtConfig::ReadDataStorageValues() {
         ReadSetting(Settings::QKeys::sdmc_directory, QStringLiteral("")).toString().toStdString();
 
     if (Settings::values.use_custom_storage) {
-        FileUtil::UpdateUserPath(FileUtil::UserPath::NANDDir, nand_dir);
-        FileUtil::UpdateUserPath(FileUtil::UserPath::SDMCDir, sdmc_dir);
+        const auto load = [](FileUtil::UserPath type, const std::string& path) -> QString {
+            if (!path.empty() && !FileUtil::IsDirectory(path)) {
+                return QString::fromStdString(path);
+            }
+            FileUtil::UpdateUserPath(type, path);
+            return {};
+        };
+        missing_nand = load(FileUtil::UserPath::NANDDir, nand_dir);
+        missing_sdmc = load(FileUtil::UserPath::SDMCDir, sdmc_dir);
     }
 
     qt_config->endGroup();
@@ -1112,11 +1130,20 @@ void QtConfig::SaveDataStorageValues() {
     WriteBasicSetting(Settings::values.use_custom_storage);
     WriteBasicSetting(Settings::values.compress_cia_installs);
     WriteBasicSetting(Settings::values.async_fs_operations);
-    WriteSetting(Settings::QKeys::nand_directory,
-                 QString::fromStdString(FileUtil::GetUserPath(FileUtil::UserPath::NANDDir)),
+    // Default storage is resolved beside the executable on each portable launch.
+    // Only explicit overrides should persist machine-specific paths.
+    const auto storage_path = [this](FileUtil::UserPath type) {
+        const auto missing = UnavailableStorage(type == FileUtil::UserPath::SDMCDir);
+        if (!missing.isEmpty()) {
+            return missing;
+        }
+        const QString path = QString::fromStdString(FileUtil::GetUserPath(type));
+        const QString original = QString::fromStdString(FileUtil::GetDefaultUserPath(type));
+        return QDir(path) == QDir(original) ? QStringLiteral("") : path;
+    };
+    WriteSetting(Settings::QKeys::nand_directory, storage_path(FileUtil::UserPath::NANDDir),
                  QStringLiteral(""));
-    WriteSetting(Settings::QKeys::sdmc_directory,
-                 QString::fromStdString(FileUtil::GetUserPath(FileUtil::UserPath::SDMCDir)),
+    WriteSetting(Settings::QKeys::sdmc_directory, storage_path(FileUtil::UserPath::SDMCDir),
                  QStringLiteral(""));
 
     qt_config->endGroup();
@@ -1155,7 +1182,10 @@ void QtConfig::SaveLayoutValues() {
     WriteGlobalSetting(Settings::values.filter_mode);
     WriteGlobalSetting(Settings::values.pp_shader_name);
     WriteGlobalSetting(Settings::values.anaglyph_shader_name);
-    WriteGlobalSetting(Settings::values.layout_option);
+    // A session or per-game override must never be saved as the global layout.
+    if (!global || Settings::values.layout_option.UsingGlobal()) {
+        WriteGlobalSetting(Settings::values.layout_option);
+    }
     WriteGlobalSetting(Settings::values.swap_screen);
     WriteGlobalSetting(Settings::values.upright_screen);
     WriteGlobalSetting(Settings::values.large_screen_proportion);

@@ -372,6 +372,27 @@ bool RasterizerCache<T>::AccelerateDisplayTransfer(const Pica::DisplayTransferCo
 }
 
 template <class T>
+bool RasterizerCache<T>::IsBlackFill(PAddr addr, u32 size) {
+    // A single authoritative fill must own the entire displayed range. A CPU write,
+    // partial clear, cache flush or another surface invalidates this evidence.
+    const SurfaceInterval scanout(addr, addr + size);
+    const auto it = dirty_regions.find(scanout);
+    if (it == dirty_regions.end() || !it->second || !boost::icl::contains(it->first, scanout)) {
+        return false;
+    }
+    auto& surface = slot_surfaces[it->second];
+    if (surface.type != SurfaceType::Fill || !surface.fill_size || !surface.IsRegionValid(scanout)) {
+        return false;
+    }
+    for (u32 i = 0; i < surface.fill_size; ++i) {
+        if (surface.fill_data[i] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+template <class T>
 bool RasterizerCache<T>::AccelerateFill(const Pica::MemoryFillConfig& config) {
     const DebugScope scope{runtime, Common::Vec4f{1.f, 0.f, 1.f, 1.f},
                            "RasterizerCache::AccelerateFill ({})", config.DebugName()};

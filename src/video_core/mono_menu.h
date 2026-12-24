@@ -29,6 +29,7 @@ struct MenuKey {
     int selected{};
     bool pressed{};
     std::array<u32, 4> records{};
+    int rows{};
     bool operator==(const MenuKey&) const = default;
 };
 
@@ -45,6 +46,8 @@ public:
     bool Update(Panel kind) {
         const int selected = focus.load();
         MenuKey next{kind, selected, pressed_slot.load() == selected, {}};
+        if (kind == Panel::Pause)
+            next.rows = pause_rows.load();
         if (kind == Panel::Moves)
             for (int i = 0; i < 4; ++i)
                 next.records[i] = move_slots[i].load();
@@ -52,7 +55,7 @@ public:
             return false;
         key = next;
         width = kind == Panel::Pause ? 416 : 640;
-        height = kind == Panel::Pause ? 624 : 216;
+        height = kind == Panel::Pause ? PauseHeight(key.rows) : 216;
         pixels.assign(width * height, 0);
         Round(0, 0, width, height, 22, 0x525c65, 0x434c56);
         Round(3, 3, width - 6, height - 6, 19, 0xf9fbfc, 0xc4cbd0);
@@ -60,8 +63,10 @@ public:
             constexpr std::string_view names[] = {"Pok\351dex", "Pok\351mon", "Bag",
                                                   "Trainer",    "Save",       "Options"};
             constexpr u32 colors[] = {0xda4948, 0x50a960, 0xd79d2b, 0x438ccb, 0x7287aa, 0x808c93};
-            for (int i = 0; i < 6; ++i)
-                Button(i, 10, 9 + i * 102, 396, names[i], colors[i]);
+            for (int i = 0; i < key.rows; ++i) {
+                const int entry = i + (6 - key.rows);
+                Button(i, 10, 9 + i * 102, 396, names[entry], colors[entry]);
+            }
             return true;
         }
         for (int i = 0; i < 4; ++i) {

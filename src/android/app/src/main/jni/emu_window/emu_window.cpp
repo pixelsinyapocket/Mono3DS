@@ -12,6 +12,7 @@
 #include "common/settings.h"
 #include "core/core.h"
 #include "core/core_timing.h"
+#include "core/frontend/mono_panel.h"
 #include "input_common/main.h"
 #include "jni/emu_window/emu_window.h"
 #include "jni/id_cache.h"
@@ -65,6 +66,7 @@ void EmuWindow_Android::SetCursorEnabled(bool enabled) {
         TouchReleased();
     stick_x = stick_y = 0.f;
     cursor_enabled = enabled;
+    Mono3DS::cursor_override = enabled;
 }
 
 bool EmuWindow_Android::CursorButton(int button, bool pressed) {

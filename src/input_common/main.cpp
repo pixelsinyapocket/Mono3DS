@@ -2,9 +2,12 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include <algorithm>
 #include <iostream>
 #include <memory>
 #include <thread>
+#include <type_traits>
+#include <utility>
 #include "common/param_package.h"
 #include "input_common/analog_from_button.h"
 #ifdef ENABLE_GCADAPTER
@@ -19,6 +22,10 @@
 #include "input_common/touch_from_button.h"
 #include "input_common/udp/udp.h"
 
+#if defined(_WIN32) && defined(HAVE_SDL2)
+#include <SDL.h>
+#endif
+
 namespace InputCommon {
 
 #ifdef ENABLE_GCADAPTER
@@ -31,7 +38,82 @@ static std::shared_ptr<MotionEmu> motion_emu;
 static std::unique_ptr<CemuhookUDP::State> udp;
 static std::unique_ptr<SDL::State> sdl;
 
-void Init() {
+#if defined(_WIN32) && defined(HAVE_SDL2)
+// The HID layer reads one state per control. Never inject synthetic keyboard events.
+template <typename Device>
+class KeyboardOrPad final : public Device {
+    using Status = decltype(std::declval<Device>().GetStatus());
+
+public:
+    KeyboardOrPad(std::unique_ptr<Device> keys_, std::unique_ptr<Device> pad_)
+        : keys(std::move(keys_)), pad(std::move(pad_)) {}
+
+    Status GetStatus() const override {
+        const auto key = keys->GetStatus();
+        if (key != Status{}) {
+            return key;
+        }
+        // SDL hotplug can update the all-controllers list during an HID sample.
+        SDL_LockJoysticks();
+        const auto value = pad->GetStatus();
+        SDL_UnlockJoysticks();
+        return value;
+    }
+
+private:
+    std::unique_ptr<Device> keys, pad;
+};
+
+template <typename Device>
+class DefaultPadFactory final : public Input::Factory<Device> {
+public:
+    DefaultPadFactory(std::shared_ptr<Input::Factory<Device>> keys_,
+                      const Settings::InputProfile& defaults_)
+        : keys(std::move(keys_)), defaults(defaults_) {}
+
+    std::unique_ptr<Device> Create(const Common::ParamPackage& params) override {
+        auto key = keys->Create(params);
+        const auto& profile = Settings::values.current_input_profile;
+        if (profile.buttons != defaults.buttons || profile.analogs != defaults.analogs) {
+            return key;
+        }
+
+        // Resolve only at device creation. SDL's wildcard follows connects and reconnects.
+        Common::ParamPackage source{{"engine", "sdl"}, {"api", "controller"}};
+        source.Set("button", SDL_CONTROLLER_BUTTON_A); // Match Xbox face labels.
+        Common::ParamPackage binding;
+        const auto serialized = params.Serialize();
+        if constexpr (std::is_same_v<Device, Input::ButtonDevice>) {
+            const auto& buttons = defaults.buttons;
+            auto it = std::find(buttons.begin(), buttons.end(), serialized);
+            if (it == buttons.end() || it - buttons.begin() > Settings::NativeButton::ZR) {
+                return key;
+            }
+            binding = GetControllerButtonBinds(source, static_cast<int>(it - buttons.begin()));
+        } else {
+            const auto& sticks = defaults.analogs;
+            auto it = std::find(sticks.begin(), sticks.end(), serialized);
+            if (it == sticks.end()) {
+                return key;
+            }
+            binding = GetControllerAnalogBinds(source, static_cast<int>(it - sticks.begin()));
+            binding.Set("deadzone", 0.15f);
+        }
+        if (!binding.Has("engine")) {
+            return key;
+        }
+        binding.Set("maptype", "all");
+        return std::make_unique<KeyboardOrPad<Device>>(
+            std::move(key), Input::CreateDevice<Device>(binding.Serialize()));
+    }
+
+private:
+    std::shared_ptr<Input::Factory<Device>> keys;
+    const Settings::InputProfile defaults;
+};
+#endif
+
+void Init(const Settings::InputProfile* keyboard_defaults) {
 #ifdef ENABLE_GCADAPTER
     gcadapter = std::make_shared<GCAdapter::Adapter>();
     gcbuttons = std::make_shared<GCButtonFactory>(gcadapter);
@@ -40,9 +122,18 @@ void Init() {
     Input::RegisterFactory<Input::AnalogDevice>("gcpad", gcanalog);
 #endif
     keyboard = std::make_shared<Keyboard>();
-    Input::RegisterFactory<Input::ButtonDevice>("keyboard", keyboard);
-    Input::RegisterFactory<Input::AnalogDevice>("analog_from_button",
-                                                std::make_shared<AnalogFromButton>());
+    std::shared_ptr<Input::Factory<Input::ButtonDevice>> buttons = keyboard;
+    std::shared_ptr<Input::Factory<Input::AnalogDevice>> sticks =
+        std::make_shared<AnalogFromButton>();
+#if defined(_WIN32) && defined(HAVE_SDL2)
+    if (keyboard_defaults) {
+        buttons = std::make_shared<DefaultPadFactory<Input::ButtonDevice>>(buttons,
+                                                                            *keyboard_defaults);
+        sticks = std::make_shared<DefaultPadFactory<Input::AnalogDevice>>(sticks, *keyboard_defaults);
+    }
+#endif
+    Input::RegisterFactory<Input::ButtonDevice>("keyboard", buttons);
+    Input::RegisterFactory<Input::AnalogDevice>("analog_from_button", sticks);
     motion_emu = std::make_shared<MotionEmu>();
     Input::RegisterFactory<Input::MotionDevice>("motion_emu", motion_emu);
     Input::RegisterFactory<Input::TouchDevice>("touch_from_button",

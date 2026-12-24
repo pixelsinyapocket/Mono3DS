@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <string name="app_notification_running">Azaharが動いている</string>
+    <string name="app_notification_running">Mono3DSが動いている</string>
     <!-- Home Strings -->
     <string name="grid_menu_core_settings">設定</string>
     <string name="home_options">オプション</string>
@@ -11,7 +11,7 @@
     <string name="install_game_content">CIAファイルをインストールする</string>
     <string name="install_game_content_description">アプリケーション、アップデート、またはダウンロードコンテンツをインストール</string>
     <string name="share_log">シェアログ</string>
-    <string name="share_log_description">問題をデバッグするためにAzaharにログファイルを送る</string>
+    <string name="share_log_description">問題をデバッグするためにMono3DSにログファイルを送る</string>
     <string name="gpu_driver_manager">GPUドライバーマネージャー</string>
     <string name="install_gpu_driver">GPUドライバーをインストール</string>
     <string name="driver_already_installed">ドライバーはもうインストールしています</string>
@@ -32,7 +32,7 @@
 
     <string name="contributors">貢献者</string>
     <string name="contributors_description">Azaharにコントリビューターたち</string>
-    <string name="licenses_description">Android用Azaharが使うプロジェクト</string>
+    <string name="licenses_description">Android用Mono3DSが使うプロジェクト</string>
     <string name="build">ビルド</string>
     <string name="licenses">ライセンス</string>
     <!-- Setup strings -->
@@ -106,7 +106,7 @@
     <string name="simulate_headphones_plugged">ヘッドホンの接続をシミュレートする</string>
     <!-- Debug settings strings -->
     <string name="cpu_jit">CPU JITを有効化</string>
-    <string name="instant_debug_log_description">デバッグログを即座にファイルに書き込みます。Azaharがクラッシュしてログが途切れるときに有効にしてください。</string>
+    <string name="instant_debug_log_description">デバッグログを即座にファイルに書き込みます。Mono3DSがクラッシュしてログが途切れるときに有効にしてください。</string>
     <string name="shader_jit">シェーダーJITを有効化</string>
     <!-- Layout settings strings -->
     <string name="layout_screen_orientation">画面の向き</string>

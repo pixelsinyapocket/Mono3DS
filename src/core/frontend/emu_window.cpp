@@ -186,6 +186,14 @@ bool EmuWindow::TouchPressed(unsigned framebuffer_x, unsigned framebuffer_y) {
     return true;
 }
 
+bool EmuWindow::IsTouchHeld() const {
+    if (!touch_state) {
+        return false;
+    }
+    std::scoped_lock guard{touch_state->mutex};
+    return touch_state->touch_pressed;
+}
+
 void EmuWindow::TouchReleased() {
     std::scoped_lock guard{touch_state->mutex};
     if (touch_state->touch_pressed) {

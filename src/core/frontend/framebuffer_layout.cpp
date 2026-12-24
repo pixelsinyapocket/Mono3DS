@@ -131,11 +131,25 @@ FramebufferLayout MonoFrameLayout(u32 width, u32 height, bool upright) {
                             .TranslateY((height - top.GetHeight()) / 2);
 
     layout.bottom_overlay = true;
-    if (layout.bottom_screen_enabled && Mono3DS::active.load() && !upright &&
+    auto original = Mono3DS::original.load();
+    if (!Mono3DS::active) {
+        const auto mode = Mono3DS::CurrentScreens();
+        if (mode == Mono3DS::Screens::Dual || upright ||
+            Settings::values.render_3d.GetValue() != Settings::StereoRenderOption::Off) {
+            auto both = DefaultFrameLayout(upright ? height : width, upright ? width : height,
+                                           Settings::values.swap_screen.GetValue(), upright);
+            both.bottom_overlay = !upright && Settings::values.render_3d.GetValue() ==
+                                                  Settings::StereoRenderOption::Off;
+            return both;
+        }
+        layout.bottom_screen_enabled = mode != Mono3DS::Screens::Top;
+        original = mode == Mono3DS::Screens::Bottom ? Mono3DS::Original::Primary
+                                                   : Mono3DS::Original::BattleOverlay;
+    }
+    if (layout.bottom_screen_enabled && !upright &&
         layout.render_3d_mode == Settings::StereoRenderOption::Off) {
         const auto& image = layout.top_screen;
         layout.mono_panel = Mono3DS::panel.load();
-        const auto original = Mono3DS::original.load();
         if (layout.mono_panel == Mono3DS::Panel::Full && original == Mono3DS::Original::Primary) {
             const auto lower = MaxRectangle<u32>({0,0,width,height}, BOT_SCREEN_ASPECT_RATIO);
             layout.bottom_screen = lower.TranslateX((width-lower.GetWidth())/2)
@@ -159,7 +173,7 @@ FramebufferLayout MonoFrameLayout(u32 width, u32 height, bool upright) {
             layout.bottom_screen = {right - w, bottom - h, right, bottom};
         } else if (layout.mono_panel == Mono3DS::Panel::Pause) {
             const u32 w = image.GetWidth() * 13 / 40;
-            const u32 h = w * 3 / 2;
+            const u32 h = w * Mono3DS::PauseHeight(Mono3DS::pause_rows.load()) / 416;
             const u32 right = image.right - image.GetWidth() / 60;
             const u32 y = (height - h) / 2;
             layout.bottom_screen = {right-w,y,right,y+h};
@@ -174,8 +188,14 @@ FramebufferLayout MonoFrameLayout(u32 width, u32 height, bool upright) {
             // Keep every control reachable on unfamiliar and full-menu screens.
             const auto lower = MaxRectangle<u32>({0, 0, image.GetWidth(), image.GetHeight() * Mono3DS::overlay_percent.load() / 100},
                                                   BOT_SCREEN_ASPECT_RATIO);
-            layout.bottom_screen = lower.TranslateX(image.right - lower.GetWidth())
-                                       .TranslateY(image.bottom - lower.GetHeight());
+            // Composition and touch normalization share this rectangle.
+            if (original == Mono3DS::Original::Centered) {
+                layout.bottom_screen = lower.TranslateX((width - lower.GetWidth()) / 2)
+                                           .TranslateY((height - lower.GetHeight()) / 2);
+            } else {
+                layout.bottom_screen = lower.TranslateX(image.right - lower.GetWidth())
+                                           .TranslateY(image.bottom - lower.GetHeight());
+            }
         }
         return layout;
     }

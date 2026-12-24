@@ -8,12 +8,41 @@
 // remains consistent on all systems.
 // QT requires that the default application icon is named IDI_ICON1
 
-IDI_ICON1               ICON                    "../../dist/azahar.ico"
+IDI_ICON1               ICON                    "../../dist/mono3ds.ico"
 
 
 /////////////////////////////////////////////////////////////////////////////
 //
-// RT_MANIFEST
+// Version information
 //
 
+1 VERSIONINFO
+ FILEVERSION 0,2,4,0
+ PRODUCTVERSION 0,2,4,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS VS_FF_PRERELEASE
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Pixels inya pocket"
+            VALUE "FileDescription", "Mono3DS"
+            VALUE "FileVersion", "0.2.4-alpha"
+            VALUE "InternalName", "Mono3DS"
+            VALUE "OriginalFilename", "Mono3DS.exe"
+            VALUE "ProductName", "Mono3DS"
+            VALUE "ProductVersion", "0.2.4-alpha"
+            VALUE "Comments", "Based on Azahar, Citra and Lime3DS"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+
+// Application manifest
 0                       RT_MANIFEST             "../../dist/azahar.manifest"

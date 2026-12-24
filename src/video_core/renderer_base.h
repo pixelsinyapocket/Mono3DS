@@ -8,6 +8,10 @@
 #include "core/frontend/framebuffer_layout.h"
 #include "video_core/rasterizer_interface.h"
 
+namespace Pica {
+class PicaCore;
+}
+
 namespace Frontend {
 class EmuWindow;
 }
@@ -46,6 +50,7 @@ public:
 
     /// Finalize rendering the guest frame and draw into the presentation texture
     virtual void SwapBuffers() = 0;
+    void PreparePresentation(const Pica::PicaCore& pica);
 
     /// Draws the latest frame to the window waiting timeout_ms for a frame to arrive (Renderer
     /// specific implementation)
@@ -122,6 +127,12 @@ protected:
     u64 current_frame = 0;  /// Current frame, should be set by the renderer
 
 private:
+    struct {
+        Mono3DS::Screens candidate = Mono3DS::Screens::Dual;
+        u32 stable = 0;
+        u32 cooldown = 0;
+        bool blackout = false;
+    } lcd;
     u64 limited_game_frames = 0; /// Guest frame count at the last LimitFramesAheadOfGpu call
 };
 

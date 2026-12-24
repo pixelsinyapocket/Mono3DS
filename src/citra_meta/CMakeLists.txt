@@ -4,7 +4,11 @@ add_executable(citra_meta
     precompiled_headers.h
 )
 
-set_target_properties(citra_meta PROPERTIES OUTPUT_NAME "azahar")
+if (WIN32)
+    set_target_properties(citra_meta PROPERTIES OUTPUT_NAME "Mono3DS")
+else()
+    set_target_properties(citra_meta PROPERTIES OUTPUT_NAME "azahar")
+endif()
 
 if (BSD STREQUAL "NetBSD")
     include(DisablePaxMprotect)
