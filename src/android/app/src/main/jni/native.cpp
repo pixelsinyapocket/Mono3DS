@@ -17,6 +17,7 @@
 #include <core/hle/service/cfg/cfg.h>
 #include "audio_core/dsp_interface.h"
 #include "common/arch.h"
+#include "core/frontend/mono_panel.h"
 
 #if CITRA_ARCH(arm64)
 #include "common/aarch64/cpu_detect.h"
@@ -309,15 +310,19 @@ static Core::System::ResultStatus RunCitra(const std::string& filepath) {
         window = std::make_unique<EmuWindow_Android_OpenGL>(system, s_surface, false);
         opengl_windows = true;
         shared_context = window->GetEGLContext();
-        secondary_window = std::make_unique<EmuWindow_Android_OpenGL>(system, s_secondary_surface,
-                                                                      true, shared_context);
+        if (s_secondary_surface) {
+            secondary_window = std::make_unique<EmuWindow_Android_OpenGL>(system, s_secondary_surface,
+                                                                          true, shared_context);
+        }
         break;
 #endif
 #ifdef ENABLE_VULKAN
     case Settings::GraphicsAPI::Vulkan:
         window = std::make_unique<EmuWindow_Android_Vulkan>(s_surface, vulkan_library, false);
-        secondary_window =
-            std::make_unique<EmuWindow_Android_Vulkan>(s_secondary_surface, vulkan_library, true);
+        if (s_secondary_surface) {
+            secondary_window =
+                std::make_unique<EmuWindow_Android_Vulkan>(s_secondary_surface, vulkan_library, true);
+        }
         break;
 #endif
     default:
@@ -328,13 +333,17 @@ static Core::System::ResultStatus RunCitra(const std::string& filepath) {
         window = std::make_unique<EmuWindow_Android_OpenGL>(system, s_surface, false);
         opengl_windows = true;
         shared_context = window->GetEGLContext();
-        secondary_window = std::make_unique<EmuWindow_Android_OpenGL>(system, s_secondary_surface,
-                                                                      true, shared_context);
+        if (s_secondary_surface) {
+            secondary_window = std::make_unique<EmuWindow_Android_OpenGL>(system, s_secondary_surface,
+                                                                          true, shared_context);
+        }
 
 #elif ENABLE_VULKAN
         window = std::make_unique<EmuWindow_Android_Vulkan>(s_surface, vulkan_library, false);
-        secondary_window =
-            std::make_unique<EmuWindow_Android_Vulkan>(s_secondary_surface, vulkan_library, true);
+        if (s_secondary_surface) {
+            secondary_window =
+                std::make_unique<EmuWindow_Android_Vulkan>(s_secondary_surface, vulkan_library, true);
+        }
 #else
         // TODO: Add a null renderer backend for this, perhaps.
 #error "At least one renderer must be enabled."
@@ -583,6 +592,32 @@ void Java_org_citra_citra_1emu_NativeLibrary_updateFramebuffer([[maybe_unused]] 
     auto& system = Core::System::GetInstance();
     if (system.IsPoweredOn()) {
         system.GPU().Renderer().UpdateCurrentFramebufferLayout(is_portrait_mode);
+    }
+}
+
+void Java_org_citra_citra_1emu_NativeLibrary_toggleMonoCursor(JNIEnv*, jclass) {
+    auto& system = Core::System::GetInstance();
+    if (!window || !system.IsPoweredOn() || AndroidUtils::IsPortraitMode() ||
+        Settings::GetWorkingGraphicsAPI() != Settings::GraphicsAPI::Vulkan ||
+        Settings::values.layout_option.GetValue() != Settings::LayoutOption::Mono3DS)
+        return;
+    const bool enable = !window->GetCursorInfo().visible;
+    if (enable) {
+        InputManager::AnalogHandler()->MoveJoystick(InputManager::N3DS_STICK_C, 0.f, 0.f);
+        Mono3DS::panel = Mono3DS::Panel::Full;
+        Settings::values.mono_overlay = true;
+        system.GPU().Renderer().UpdateCurrentFramebufferLayout(false);
+    }
+    window->SetCursorEnabled(enable);
+}
+
+void Java_org_citra_citra_1emu_NativeLibrary_toggleMonoOverlay(JNIEnv*, jclass) {
+    auto& system = Core::System::GetInstance();
+    if (system.IsPoweredOn()) {
+        if (window)
+            window->SetCursorEnabled(false);
+        Settings::values.mono_overlay = Mono3DS::ToggleOriginal(Settings::values.mono_overlay.load());
+        system.GPU().Renderer().UpdateCurrentFramebufferLayout(false);
     }
 }
 
@@ -894,6 +929,8 @@ jboolean Java_org_citra_citra_1emu_NativeLibrary_onGamePadEvent([[maybe_unused]]
                                                                 [[maybe_unused]] jobject obj,
                                                                 [[maybe_unused]] jstring j_device,
                                                                 jint j_button, jint action) {
+    if (window && window->CursorButton(j_button, action != 0))
+        return JNI_TRUE;
     bool consumed{};
     if (action) {
         consumed = InputManager::ButtonHandler()->PressKey(j_button);
@@ -907,6 +944,8 @@ jboolean Java_org_citra_citra_1emu_NativeLibrary_onGamePadEvent([[maybe_unused]]
 jboolean Java_org_citra_citra_1emu_NativeLibrary_onGamePadMoveEvent(
     [[maybe_unused]] JNIEnv* env, [[maybe_unused]] jobject obj, [[maybe_unused]] jstring j_device,
     jint axis, jfloat x, jfloat y) {
+    if (axis == InputManager::N3DS_STICK_C && window && window->CursorStick(x, y))
+        return JNI_TRUE;
     // Clamp joystick movement to supported minimum and maximum
     // Citra uses an inverted y axis sent by the frontend
     x = std::clamp(x, -1.f, 1.f);
@@ -1283,12 +1322,14 @@ void Java_org_citra_citra_1emu_NativeLibrary_playTimeManagerStart(JNIEnv* env, j
 }
 
 void Java_org_citra_citra_1emu_NativeLibrary_playTimeManagerStop(JNIEnv* env, jobject obj) {
-    play_time_manager->Stop();
+    if (play_time_manager) {
+        play_time_manager->Stop();
+    }
 }
 
 jlong Java_org_citra_citra_1emu_NativeLibrary_playTimeManagerGetPlayTime(JNIEnv* env, jobject obj,
                                                                          jlong title_id) {
-    return static_cast<jlong>(play_time_manager->GetPlayTime(title_id));
+    return play_time_manager ? static_cast<jlong>(play_time_manager->GetPlayTime(title_id)) : 0;
 }
 
 jlong Java_org_citra_citra_1emu_NativeLibrary_playTimeManagerGetCurrentTitleId(JNIEnv* env,

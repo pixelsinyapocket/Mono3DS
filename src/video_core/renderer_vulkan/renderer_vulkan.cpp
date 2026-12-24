@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "video_core/mono_menu.h"
 #include "common/assert.h"
 #include "common/logging/log.h"
 #include "common/memory_detect.h"
@@ -156,6 +157,10 @@ RendererVulkan::~RendererVulkan() {
         vmaDestroyImage(instance.GetAllocator(), info.texture.image, info.texture.allocation);
     }
 
+    if (menu_texture.image) {
+        device.destroyImageView(menu_texture.image_view);
+        vmaDestroyImage(instance.GetAllocator(), menu_texture.image, menu_texture.allocation);
+    }
     device.destroyPipeline(cursor_pipeline);
     device.destroyShaderModule(cursor_vertex_shader);
     device.destroyShaderModule(cursor_fragment_shader);
@@ -187,8 +192,20 @@ void RendererVulkan::PrepareRendertarget() {
 
 void RendererVulkan::PrepareDraw(Frame* frame, const Layout::FramebufferLayout& layout) {
     const auto sampler = present_samplers[!Settings::values.filter_mode.GetValue()];
+    const bool menu = layout.mono_panel != Mono3DS::Panel::Full;
+    if (menu) {
+        if (!menu_image)
+            menu_image = std::make_unique<Mono3DS::MenuImage>();
+        if (menu_image->Update(layout.mono_panel))
+            UploadMenu();
+    }
     const auto present_set = present_heap.Commit();
     for (u32 index = 0; index < screen_infos.size(); index++) {
+        if (menu && index == 2) {
+            update_queue.AddImageSampler(present_set, 0, index, menu_texture.image_view,
+                                         present_samplers[0]);
+            continue;
+        }
         update_queue.AddImageSampler(present_set, 0, index, screen_infos[index].image_view,
                                      sampler);
     }
@@ -629,6 +646,15 @@ void RendererVulkan::ConfigureFramebufferTexture(TextureInfo& texture,
         .usage = vk::ImageUsageFlagBits::eSampled,
     };
 
+    AllocateImage(texture, image_info);
+    texture.width = framebuffer.width;
+    texture.height = framebuffer.height;
+    texture.format = framebuffer.color_format;
+}
+
+void RendererVulkan::AllocateImage(TextureInfo& texture, const vk::ImageCreateInfo& image_info) {
+    const auto device = instance.GetDevice();
+    const auto format = image_info.format;
     const VmaAllocationCreateInfo alloc_info = {
         .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT,
         .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
@@ -663,9 +689,58 @@ void RendererVulkan::ConfigureFramebufferTexture(TextureInfo& texture,
     };
     texture.image_view = device.createImageView(view_info);
 
-    texture.width = framebuffer.width;
-    texture.height = framebuffer.height;
-    texture.format = framebuffer.color_format;
+}
+
+void RendererVulkan::UploadMenu() {
+    using Menu = Mono3DS::MenuImage;
+    if (!menu_texture.image) {
+        const vk::ImageCreateInfo info{
+            .imageType = vk::ImageType::e2D,
+            .format = vk::Format::eR8G8B8A8Unorm,
+            .extent = {Menu::max_width, Menu::max_height, 1},
+            .mipLevels = 1,
+            .arrayLayers = 1,
+            .samples = vk::SampleCountFlagBits::e1,
+            .usage = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
+        };
+        AllocateImage(menu_texture, info);
+        menu_upload = std::make_unique<StreamBuffer>(instance, scheduler,
+            vk::BufferUsageFlagBits::eTransferSrc, 2 * 416 * Menu::max_height * sizeof(u32));
+    }
+    const u32 bytes = menu_image->Bytes();
+    menu_texture.width = menu_image->width;
+    menu_texture.height = menu_image->height;
+    auto [data, offset, invalidate] = menu_upload->Map(bytes, 16);
+    std::memcpy(data, menu_image->pixels.data(), bytes);
+    menu_upload->Commit(bytes);
+    renderpass_cache.EndRendering();
+    scheduler.Record([image = menu_texture.image, buffer = menu_upload->Handle(),
+                      w = menu_texture.width, h = menu_texture.height,
+                      offset = offset](vk::CommandBuffer cmd) {
+        vk::ImageMemoryBarrier barrier{
+            .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
+            .oldLayout = vk::ImageLayout::eUndefined,
+            .newLayout = vk::ImageLayout::eTransferDstOptimal,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = image,
+            .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
+        };
+        cmd.pipelineBarrier(vk::PipelineStageFlagBits::eFragmentShader,
+                            vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, barrier);
+        const vk::BufferImageCopy region{
+            .bufferOffset = offset,
+            .imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1},
+            .imageExtent = {w, h, 1},
+        };
+        cmd.copyBufferToImage(buffer, image, vk::ImageLayout::eTransferDstOptimal, region);
+        barrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+        barrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+        barrier.oldLayout = vk::ImageLayout::eTransferDstOptimal;
+        barrier.newLayout = vk::ImageLayout::eGeneral;
+        cmd.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                            vk::PipelineStageFlagBits::eFragmentShader, {}, {}, {}, barrier);
+    });
 }
 
 void RendererVulkan::FillScreen(Common::Vec3<u8> color, const TextureInfo& texture) {
@@ -747,7 +822,10 @@ void RendererVulkan::ReloadPipeline(Settings::StereoRenderOption render_3d) {
 void RendererVulkan::DrawSingleScreen(u32 screen_id, float x, float y, float w, float h,
                                       Layout::DisplayOrientation orientation) {
     const ScreenInfo& screen_info = screen_infos[screen_id];
-    const auto& texcoords = screen_info.texcoords;
+    const auto texcoords = draw_info.layer == 2 ? Common::Rectangle<float>{0.f,
+        static_cast<float>(menu_texture.height) / Mono3DS::MenuImage::max_height,
+        static_cast<float>(menu_texture.width) / Mono3DS::MenuImage::max_width, 0.f}
+                                                : screen_info.texcoords;
 
     std::array<ScreenRectVertex, 4> vertices;
     switch (orientation) {
@@ -969,6 +1047,14 @@ void RendererVulkan::DrawBottomScreen(const Layout::FramebufferLayout& layout,
 
     switch (layout.render_3d_mode) {
     case Settings::StereoRenderOption::Off: {
+        if (layout.mono_panel != Mono3DS::Panel::Full) {
+            const auto layer = draw_info.layer;
+            draw_info.layer = 2;
+            DrawSingleScreen(2, bottom_screen_left, bottom_screen_top, bottom_screen_width,
+                             bottom_screen_height, orientation);
+            draw_info.layer = layer;
+            return;
+        }
         DrawSingleScreen(2, bottom_screen_left, bottom_screen_top, bottom_screen_width,
                          bottom_screen_height, orientation);
 
@@ -1033,13 +1119,22 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout& 
     // Apply the initial default opacity value; Needed to avoid flickering
     ApplySecondLayerOpacity(1.0f);
 
-    if (!Settings::values.swap_screen.GetValue()) {
+    if (layout.bottom_overlay || !Settings::values.swap_screen.GetValue()) {
         DrawTopScreen(layout, top_screen);
         draw_info.layer = 0;
         if (layout.bottom_opacity < 1) {
             ApplySecondLayerOpacity(layout.bottom_opacity);
         }
         DrawBottomScreen(layout, bottom_screen);
+        const bool original_overlay = layout.bottom_overlay && layout.top_screen_enabled &&
+            layout.bottom_screen_enabled && layout.mono_panel == Mono3DS::Panel::Full;
+        if (original_overlay != original_overlay_drawn) {
+            original_overlay_drawn = original_overlay;
+            LOG_INFO(Render_Vulkan, "Mono3DS original overlay={} top={}x{} bottom=({},{}) {}x{}",
+                     original_overlay, top_screen.GetWidth(), top_screen.GetHeight(),
+                     bottom_screen.left, bottom_screen.top, bottom_screen.GetWidth(),
+                     bottom_screen.GetHeight());
+        }
     } else {
         DrawBottomScreen(layout, bottom_screen);
         draw_info.layer = 0;

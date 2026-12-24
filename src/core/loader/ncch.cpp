@@ -17,6 +17,7 @@
 #include "core/core.h"
 #include "core/file_sys/ncch_container.h"
 #include "core/file_sys/title_metadata.h"
+#include "core/frontend/mono_profile.h"
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/process.h"
 #include "core/hle/kernel/resource_limit.h"
@@ -170,6 +171,21 @@ ResultStatus AppLoader_NCCH::LoadExec(std::shared_ptr<Kernel::Process>& process)
         if (patch_result != ResultStatus::Success && patch_result != ResultStatus::ErrorNotUsed)
             return patch_result;
 
+        if (program_id == Mono3DS::pokemon_y.title) {
+            const auto& profile = Mono3DS::pokemon_y;
+            const auto text_size = overlay_ncch->exheader_header.codeset_info.text.code_size;
+            const u64 id = text_size == profile.text_size && text_size <= code.size()
+                               ? Mono3DS::TextId({code.data(), profile.text_size})
+                               : 0;
+            Mono3DS::detector = {};
+            if (overlay_ncch == &base_ncch && patch_result == ResultStatus::ErrorNotUsed &&
+                id == profile.text_id) {
+                Mono3DS::detector.profile = &profile;
+            }
+            LOG_INFO(Loader, "Mono3DS Y text {:016X}, profile {}", id,
+                     Mono3DS::detector.profile != nullptr);
+        }
+
         codeset->entrypoint = codeset->CodeSegment().addr;
         codeset->memory = std::move(code);
 
@@ -243,6 +259,13 @@ ResultStatus AppLoader_NCCH::LoadExec(std::shared_ptr<Kernel::Process>& process)
         product_info.maker_code = overlay_ncch->ncch_header.maker_code;
         fs_user->RegisterProductInfo(process->process_id, product_info);
 
+        if (program_id == Mono3DS::pokemon_y.title) {
+            Mono3DS::process_id = process->process_id;
+            Mono3DS::refresh = true;
+            Mono3DS::active = true;
+            Mono3DS::ClearPresentation();
+            Settings::values.mono_overlay = false;
+        }
         process->Run(priority, stack_size);
         return ResultStatus::Success;
     }

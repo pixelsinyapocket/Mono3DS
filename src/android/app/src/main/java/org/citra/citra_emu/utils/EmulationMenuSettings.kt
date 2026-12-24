@@ -8,6 +8,7 @@ import androidx.drawerlayout.widget.DrawerLayout
 import androidx.preference.PreferenceManager
 import org.citra.citra_emu.CitraApplication
 import org.citra.citra_emu.overlay.ButtonSlidingMode
+import org.citra.citra_emu.overlay.ControllerVisibility
 
 object EmulationMenuSettings {
     private val preferences =
@@ -52,12 +53,13 @@ object EmulationMenuSettings {
                 .putBoolean("EmulationMenuSettings_SwapScreens", value)
                 .apply()
         }
-    var showOverlay: Boolean
-        get() = preferences.getBoolean("EmulationMenuSettings_ShowOverlay", true)
+    var controllerVisibility: ControllerVisibility
+        get() = ControllerVisibility.fromPreference(
+            preferences.getString("ControllerVisibility", null),
+            preferences.getBoolean("EmulationMenuSettings_ShowOverlay", true)
+        )
         set(value) {
-            preferences.edit()
-                .putBoolean("EmulationMenuSettings_ShowOverlay", value)
-                .apply()
+            preferences.edit().putString("ControllerVisibility", value.name).apply()
         }
     var drawerLockMode: Int
         get() = preferences.getInt(

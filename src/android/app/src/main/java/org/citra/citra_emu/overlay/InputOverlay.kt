@@ -13,6 +13,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.VectorDrawable
+import android.hardware.input.InputManager
 import android.os.Build
 import android.util.AttributeSet
 import android.util.DisplayMetrics
@@ -46,7 +47,12 @@ import org.citra.citra_emu.utils.TurboHelper
  */
 class InputOverlay(context: Context?, attrs: AttributeSet?) :
     SurfaceView(context, attrs),
-    OnTouchListener {
+    OnTouchListener, InputManager.InputDeviceListener {
+    private val devices = requireNotNull(context).getSystemService(Context.INPUT_SERVICE) as InputManager
+    private var controllerPresent = false
+    private var controlsVisible = false
+    private var gestureActive = false
+
     private val overlayButtons: MutableSet<InputOverlayDrawableButton> = HashSet()
     private val overlayDpads: MutableSet<InputOverlayDrawableDpad> = HashSet()
     private val overlayJoysticks: MutableSet<InputOverlayDrawableJoystick> = HashSet()
@@ -66,9 +72,6 @@ class InputOverlay(context: Context?, attrs: AttributeSet?) :
         // Reset 3ds touchscreen pointer ID
         touchscreenPointerId = -1
 
-        // Load the controls.
-        refreshControls()
-
         // Set the on touch listener.
         setOnTouchListener(this)
 
@@ -83,6 +86,38 @@ class InputOverlay(context: Context?, attrs: AttributeSet?) :
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK)
         }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        devices.registerInputDeviceListener(this, handler)
+        updateControllers()
+    }
+
+    override fun onDetachedFromWindow() {
+        devices.unregisterInputDeviceListener(this)
+        gestureActive = false
+        super.onDetachedFromWindow()
+    }
+
+    override fun onInputDeviceAdded(deviceId: Int) = updateControllers()
+    override fun onInputDeviceChanged(deviceId: Int) = updateControllers()
+    override fun onInputDeviceRemoved(deviceId: Int) = updateControllers()
+
+    private fun updateControllers() {
+        controllerPresent = devices.inputDeviceIds.any { id ->
+            val device = devices.getInputDevice(id) ?: return@any false
+            ControllerVisibility.isController(device.sources, device.isVirtual)
+        }
+        updateVisibility()
+    }
+
+    private fun shouldShowControls() =
+        isInEditMode || EmulationMenuSettings.controllerVisibility.visible(controllerPresent)
+
+    private fun updateVisibility() {
+        // Finish the existing gesture before removing its virtual button or stick.
+        if (!gestureActive && controlsVisible != shouldShowControls()) refreshControls()
     }
 
     override fun draw(canvas: Canvas) {
@@ -121,6 +156,7 @@ class InputOverlay(context: Context?, attrs: AttributeSet?) :
         // Deliver the touch events as they arrive instead of batching them to the next
         // frame.
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            gestureActive = true
             requestUnbufferedDispatch(event)
         }
 
@@ -331,6 +367,12 @@ class InputOverlay(context: Context?, attrs: AttributeSet?) :
             if (!isActionMove) {
                 break
             }
+        }
+        if (event.actionMasked == MotionEvent.ACTION_UP ||
+            event.actionMasked == MotionEvent.ACTION_CANCEL
+        ) {
+            gestureActive = false
+            updateVisibility()
         }
         return true
     }
@@ -655,7 +697,8 @@ class InputOverlay(context: Context?, attrs: AttributeSet?) :
             }
 
         // Add all the enabled overlay items back to the HashSet.
-        if (EmulationMenuSettings.showOverlay) {
+        controlsVisible = shouldShowControls()
+        if (controlsVisible) {
             addOverlayControls(orientation)
         }
         invalidate()
@@ -670,6 +713,7 @@ class InputOverlay(context: Context?, attrs: AttributeSet?) :
 
     fun setIsInEditMode(isInEditMode: Boolean) {
         this.isInEditMode = isInEditMode
+        updateVisibility()
     }
 
     private fun defaultOverlay() {

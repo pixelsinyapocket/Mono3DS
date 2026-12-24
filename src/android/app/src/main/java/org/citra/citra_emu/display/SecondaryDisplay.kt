@@ -24,7 +24,7 @@ import org.citra.citra_emu.utils.Log
 class SecondaryDisplay(val context: Context) : DisplayManager.DisplayListener {
     private var pres: SecondaryDisplayPresentation? = null
     private val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-    private val vd: VirtualDisplay
+    private val vd: VirtualDisplay?
     var preferredDisplayId = -1
     var currentDisplayId = -1
 
@@ -34,7 +34,11 @@ class SecondaryDisplay(val context: Context) : DisplayManager.DisplayListener {
     private val rejectedDisplays = mutableSetOf<Int>()
 
     init {
-        vd = displayManager.createVirtualDisplay(
+        // Android 11 on the GT78-VN deadlocked in system_server on display addition.
+        // Avoid a synthetic display on this firmware. Real displays remain selectable.
+        vd = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R && Build.DEVICE == "GT78-VN") {
+            null
+        } else displayManager.createVirtualDisplay(
             "HiddenDisplay",
             1920,
             1080,
@@ -98,6 +102,10 @@ class SecondaryDisplay(val context: Context) : DisplayManager.DisplayListener {
             !CitraSettings.activeSettings.get(BooleanSetting.ENABLE_SECONDARY_DISPLAY)
         ) {
             currentDisplayId = -1
+            if (vd == null) {
+                releasePresentation()
+                return
+            }
             vd.display
         } else if (preferredDisplayId >= 0 &&
             availableDisplays.any { it.displayId == preferredDisplayId }
@@ -138,7 +146,7 @@ class SecondaryDisplay(val context: Context) : DisplayManager.DisplayListener {
             pres = null
             // in case a rejected display is making it through the filter, add it to a list of bad
             // displays and try again
-            if (displayToUse != vd.display) {
+            if (displayToUse != vd?.display) {
                 rejectedDisplays.add(displayToUse.displayId)
                 updateDisplay()
             }
@@ -154,7 +162,7 @@ class SecondaryDisplay(val context: Context) : DisplayManager.DisplayListener {
 
     fun releaseVD() {
         displayManager.unregisterDisplayListener(this)
-        vd.release()
+        vd?.release()
     }
 
     override fun onDisplayAdded(displayId: Int) {

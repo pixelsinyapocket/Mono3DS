@@ -14,5 +14,10 @@ uniform vec4 o_resolution;
 uniform int layer;
 
 void main() {
+    if (layer == 2) {
+        color = texture(color_texture, frag_tex_coord.yx);
+        if (color.a < 0.5) discard;
+        return;
+    }
     color = texture(color_texture, frag_tex_coord);
 }

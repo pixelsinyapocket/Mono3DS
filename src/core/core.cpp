@@ -32,6 +32,7 @@
 #include "core/dumping/backend.h"
 #include "core/file_sys/ncch_container.h"
 #include "core/frontend/image_interface.h"
+#include "core/frontend/mono_profile.h"
 #ifdef ENABLE_GDBSTUB
 #include "core/gdbstub/gdbstub.h"
 #endif
@@ -798,6 +799,17 @@ void System::RegisterImageInterface(std::shared_ptr<Frontend::ImageInterface> im
 }
 
 void System::Shutdown(bool is_deserializing) {
+    Settings::values.mono_overlay = false;
+    Mono3DS::ClearPresentation();
+    // Reclassify the restored process from fresh samples, retaining only its verified profile.
+    const auto* profile = is_deserializing ? Mono3DS::detector.profile : nullptr;
+    Mono3DS::detector = {};
+    Mono3DS::detector.profile = profile;
+    Mono3DS::refresh = is_deserializing && Mono3DS::active.load();
+    if (!is_deserializing) {
+        Mono3DS::process_id = 0;
+        Mono3DS::active = false;
+    }
 
 #ifdef ENABLE_SCRIPTING
     // Stop the RPC server before anything its requests may touch is torn down

@@ -27,6 +27,10 @@
             android:id="@+id/menu_screen_layout_custom"
             android:title="@string/emulation_screen_layout_custom" />
 
+        <item
+            android:id="@+id/menu_screen_layout_mono"
+            android:title="@string/emulation_screen_layout_mono" />
+
     </group>
 
 </menu>

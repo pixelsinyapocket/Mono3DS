@@ -2,9 +2,9 @@
 <resources>
 
     <!-- General application strings -->
-    <string name="app_name" translatable="false">Azahar</string>
-    <string name="app_disclaimer">This software will run applications for the Nintendo 3DS handheld game console. No game titles are included.\n\nBefore you can begin with emulating, please select a folder to store Azahar\'s user data in.\n\nWhat\'s this:\n<a href='https://github.com/azahar-emu/azahar/wiki/Android-User-Data-and-Storage'>Wiki - Citra Android user data and storage</a></string>
-    <string name="app_notification_channel_name" translatable="false">Azahar</string>
+    <string name="app_name" translatable="false">Mono3DS</string>
+    <string name="app_disclaimer">This software will run applications for the Nintendo 3DS handheld game console. No game titles are included.\n\nBefore you can begin with emulating, please select a folder to store Mono3DS\'s user data in.\n\nWhat\'s this:\n<a href='https://github.com/azahar-emu/azahar/wiki/Android-User-Data-and-Storage'>Wiki - Citra Android user data and storage</a></string>
+    <string name="app_notification_channel_name" translatable="false">Mono3DS</string>
     <string name="app_notification_channel_id" translatable="false">Azahar</string>
     <string name="app_notification_channel_description">Azahar 3DS emulator notifications</string>
     <string name="app_notification_running">Azahar is Running</string>
@@ -559,6 +559,10 @@
     <string name="emulation_screen_layout_original">Original</string>
     <string name="emulation_portrait_layout_top_full">Default</string>
     <string name="emulation_secondary_display_opposite">Opposite Screen</string>
+    <string name="mono_overlay_size">Mono3DS touch screen size</string>
+    <string name="mono_overlay_size_description">Original Pokémon Y touch screen height relative to the gameplay image.</string>
+    <string name="mono_cursor">Mono3DS touch cursor (Vulkan)</string>
+    <string name="emulation_screen_layout_mono">Mono3DS (Experimental)</string>
     <string name="emulation_screen_layout_custom">Custom Layout</string>
     <string name="bg_color">Background Color</string>
     <string name="bg_color_description">The color which appears behind the screens during emulation, represented as an RGB value.</string>
@@ -594,6 +598,9 @@
     <string name="emulation_swap_screens">Swap Screens</string>
     <string name="emulation_rotate_upright">Rotate Screen Upright</string>
     <string name="emulation_touch_overlay_reset">Reset Overlay</string>
+    <string name="controller_visibility">Virtual Controller</string>
+    <string name="controller_always_show">Always Show</string>
+    <string name="controller_always_hide">Always Hide</string>
     <string name="emulation_show_controller_overlay">Show Controller Overlay</string>
     <string name="emulation_close_game">Close Game</string>
     <string name="emulation_toggle_pause">Toggle Pause</string>

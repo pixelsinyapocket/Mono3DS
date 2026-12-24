@@ -3,8 +3,7 @@
 
     <item
         android:id="@+id/menu_show_overlay"
-        android:title="@string/emulation_show_controller_overlay"
-        android:checkable="true" />
+        android:title="@string/controller_visibility" />
 
     <item
         android:id="@+id/menu_performance_overlay_show"

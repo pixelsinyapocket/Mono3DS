@@ -150,6 +150,13 @@
         </widget>
        </item>
        <item>
+        <widget class="QCheckBox" name="monoCheck">
+         <property name="text">
+          <string>Mono3DS (Experimental)</string>
+         </property>
+        </widget>
+       </item>
+       <item>
         <widget class="QCheckBox" name="customCheck">
          <property name="text">
           <string>Custom</string>

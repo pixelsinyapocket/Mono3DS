@@ -716,6 +716,7 @@ void GMainWindow::InitializeWidgets() {
     actionGroup_ScreenLayouts->addAction(ui->action_Screen_Layout_Separate_Windows);
     actionGroup_ScreenLayouts->addAction(ui->action_Screen_Layout_Hybrid_Screen);
     actionGroup_ScreenLayouts->addAction(ui->action_Screen_Layout_Custom_Layout);
+    actionGroup_ScreenLayouts->addAction(ui->action_Screen_Layout_Mono3DS);
 
     QActionGroup* actionGroup_SmallPositions = new QActionGroup(this);
     actionGroup_SmallPositions->addAction(ui->action_Small_Screen_TopRight);
@@ -1283,6 +1284,7 @@ void GMainWindow::ConnectMenuEvents() {
     connect_menu(ui->action_Screen_Layout_Side_by_Side, &GMainWindow::ChangeScreenLayout);
     connect_menu(ui->action_Screen_Layout_Separate_Windows, &GMainWindow::ChangeScreenLayout);
     connect_menu(ui->action_Screen_Layout_Custom_Layout, &GMainWindow::ChangeScreenLayout);
+    connect_menu(ui->action_Screen_Layout_Mono3DS, &GMainWindow::ChangeScreenLayout);
     connect_menu(ui->action_Screen_Layout_Swap_Screens, &GMainWindow::OnSwapScreens);
     connect_menu(ui->action_Screen_Layout_Upright_Screens, &GMainWindow::OnRotateScreens);
     connect_menu(ui->action_Small_Screen_TopRight, &GMainWindow::ChangeSmallScreenPosition);
@@ -2958,6 +2960,8 @@ void GMainWindow::ChangeScreenLayout() {
         new_layout = Settings::LayoutOption::SeparateWindows;
     } else if (ui->action_Screen_Layout_Custom_Layout->isChecked()) {
         new_layout = Settings::LayoutOption::CustomLayout;
+    } else if (ui->action_Screen_Layout_Mono3DS->isChecked()) {
+        new_layout = Settings::LayoutOption::Mono3DS;
     }
 
     Settings::values.layout_option = new_layout;
@@ -3065,7 +3069,13 @@ void GMainWindow::ToggleScreenLayout() {
 }
 
 void GMainWindow::OnSwapScreens() {
-    Settings::values.swap_screen = ui->action_Screen_Layout_Swap_Screens->isChecked();
+    const bool checked = ui->action_Screen_Layout_Swap_Screens->isChecked();
+    if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::Mono3DS) {
+        Settings::values.mono_overlay = Mono3DS::ToggleOriginal(Settings::values.mono_overlay.load());
+        ui->action_Screen_Layout_Swap_Screens->setChecked(Settings::values.mono_overlay.load());
+    } else {
+        Settings::values.swap_screen = checked;
+    }
     system.ApplySettings();
 }
 
@@ -4665,7 +4675,10 @@ void GMainWindow::SyncMenuUISettings() {
         Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows);
     ui->action_Screen_Layout_Custom_Layout->setChecked(Settings::values.layout_option.GetValue() ==
                                                        Settings::LayoutOption::CustomLayout);
-    ui->action_Screen_Layout_Swap_Screens->setChecked(Settings::values.swap_screen.GetValue());
+    const bool mono = Settings::values.layout_option.GetValue() == Settings::LayoutOption::Mono3DS;
+    ui->action_Screen_Layout_Mono3DS->setChecked(mono);
+    ui->action_Screen_Layout_Swap_Screens->setChecked(
+        mono ? Settings::values.mono_overlay.load() : Settings::values.swap_screen.GetValue());
     ui->action_Screen_Layout_Upright_Screens->setChecked(
         Settings::values.upright_screen.GetValue());
 

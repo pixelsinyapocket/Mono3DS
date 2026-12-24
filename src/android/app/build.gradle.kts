@@ -21,7 +21,7 @@ plugins {
  * next 680 years.
  */
 val autoVersion = (((System.currentTimeMillis() / 1000) - 1451606400) / 10).toInt()
-val abiFilter = listOf("arm64-v8a", "x86_64")
+val abiFilter = listOf("arm64-v8a")
 
 val downloadedJniLibsPath = "${layout.buildDirectory.get().asFile.path}/downloadedJniLibs"
 
@@ -61,9 +61,8 @@ android {
     }
 
     defaultConfig {
-        // The application ID refers to Lime3DS to allow for
-        // the Play Store listing, which was originally set up for Lime3DS, to still be used.
-        applicationId = "org.azahar_emu.azahar"
+        // Keep playtest installs separate from existing Azahar profiles.
+        applicationId = "org.mono3ds.emulator"
         minSdk = 29
         targetSdk = 37
         versionCode = autoVersion
@@ -192,8 +191,8 @@ android {
     }
 
     sourceSets {
-        named("main") {
-            // Set up path for downloaded native libraries
+        named("debug") {
+            // Only debug APKs need the optional Vulkan validation layer.
             jniLibs.srcDir(downloadedJniLibsPath)
         }
     }
@@ -242,7 +241,7 @@ val unzipVulkanValidationLayers = tasks.register<Copy>("unzipVulkanValidationLay
     into(downloadedJniLibsPath)
 }
 
-tasks.named("preBuild") {
+tasks.matching { it.name.startsWith("pre") && it.name.endsWith("DebugBuild") }.configureEach {
     dependsOn(unzipVulkanValidationLayers)
 }
 

@@ -20,7 +20,14 @@ object PermissionsHandler {
     val preferences: SharedPreferences =
         PreferenceManager.getDefaultSharedPreferences(CitraApplication.appContext)
 
+    // A persisted SAF grant can survive a reboot that revoked raw filesystem access.
+    // The vanilla native backend opens ordinary paths, not SAF descriptors.
+    fun needsStorageRecovery(): Boolean =
+        !BuildUtil.isGooglePlayBuild && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            citraDirectory.toString().isNotEmpty() && !android.os.Environment.isExternalStorageManager()
+
     fun hasWriteAccess(context: Context): Boolean {
+        if (needsStorageRecovery()) return false
         try {
             if (citraDirectory.toString().isEmpty()) {
                 return false

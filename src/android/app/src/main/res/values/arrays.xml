@@ -18,6 +18,7 @@
         <item>@string/emulation_screen_layout_hybrid</item>
         <item>@string/emulation_screen_layout_original</item>
         <item>@string/emulation_screen_layout_custom</item>
+        <item>@string/emulation_screen_layout_mono</item>
     </string-array>
     <!-- start with 2 because that is the Large Screen layout in cpp files -->
     <integer-array name="landscapeLayoutValues">
@@ -27,6 +28,7 @@
         <item>4</item>
         <item>0</item>
         <item>5</item>
+        <item>6</item>
     </integer-array>
 
     <string-array name="portraitLayouts">

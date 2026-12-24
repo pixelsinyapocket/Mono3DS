@@ -12,6 +12,7 @@
 #include "common/logging/log.h"
 #include "core/3ds.h"
 #include "core/core.h"
+#include "core/frontend/mono_profile.h"
 #include "core/hle/ipc_helpers.h"
 #include "core/hle/kernel/event.h"
 #include "core/hle/kernel/handle_table.h"
@@ -219,6 +220,8 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
 
         const InputOverride input = GetInputOverride();
         state.hex |= input.buttons;
+        auto& navigation = Mono3DS::navigation;
+        const bool menu_touch = navigation.Poll(state);
 
         // Get current circle pad position and update circle pad direction
         float circle_pad_x_f, circle_pad_y_f;
@@ -300,6 +303,11 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
         }
         touch_entry.x = static_cast<u16>(x * Core::kScreenBottomWidth);
         touch_entry.y = static_cast<u16>(y * Core::kScreenBottomHeight);
+        if (!pressed && menu_touch) {
+            pressed = true;
+            touch_entry.x = navigation.point.x;
+            touch_entry.y = navigation.point.y;
+        }
         if (!pressed && input.touch_pressed) {
             pressed = true;
             touch_entry.x = std::min<u16>(input.touch_x, Core::kScreenBottomWidth - 1);

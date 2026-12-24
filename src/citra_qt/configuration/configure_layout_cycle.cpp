@@ -52,6 +52,9 @@ void ConfigureLayoutCycle::SetConfiguration() {
         case Settings::LayoutOption::HybridScreen:
             ui->hybridCheck->setChecked(true);
             break;
+        case Settings::LayoutOption::Mono3DS:
+            ui->monoCheck->setChecked(true);
+            break;
         case Settings::LayoutOption::CustomLayout:
             ui->customCheck->setChecked(true);
             break;
@@ -75,6 +78,8 @@ void ConfigureLayoutCycle::ApplyConfiguration() {
         newSetting.push_back(Settings::LayoutOption::HybridScreen);
     if (ui->customCheck->isChecked())
         newSetting.push_back(Settings::LayoutOption::CustomLayout);
+    if (ui->monoCheck->isChecked())
+        newSetting.push_back(Settings::LayoutOption::Mono3DS);
     if (newSetting.empty()) {
         QMessageBox::warning(this, tr("No Layout Selected"),
                              tr("Please select at least one layout option to cycle through."));

@@ -1,141 +1,69 @@
-![Azahar Emulator](https://azahar-emu.org/resources/images/logo/azahar-name-and-logo.svg)
+# Mono3DS
 
-![Current Release](https://img.shields.io/github/v/release/azahar-emu/azahar?label=Current%20Release)
-![Current Prerelease](https://img.shields.io/github/v/release/azahar-emu/azahar?include_prereleases&label=Current%20Prerelease)
+**A controller-first Nintendo 3DS emulator for one screen.** Developed by **Pixels inya pocket** for Android ARM64 and Windows x64.
 
-![GitHub Downloads](https://img.shields.io/github/downloads/azahar-emu/azahar/total?logo=github&label=GitHub%20Downloads)
-![Google Play Downloads](https://playbadges.pavi2410.com/badge/downloads?id=io.github.lime3ds.android&pretty&label=Play%20Store%20Downloads)
-![Flathub Downloads](https://img.shields.io/flathub/downloads/org.azahar_emu.Azahar?logo=flathub&label=Flathub%20Downloads)
-![CI Build Status](https://github.com/azahar-emu/azahar/actions/workflows/build.yml/badge.svg)
+[Download v0.2.3-alpha](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.2.3-alpha) · [Report a bug or request a feature](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Build from source](#build-from-source)
 
-**Azahar** is a free and open-source high level Nintendo 3DS emulator for PC and mobile devices. Our goal is to give 3DS owners a place to enjoy their library of titles with improvements to the original hardware, such as higher resolutions, modern controllers or save states. The emulator also serves as a debugging hub for homebrew developers and as a research and preservation platform for the 3DS ecosystem.
+Mono3DS is an independent fork of [Azahar](https://github.com/azahar-emu/azahar). It is unaffiliated with Azahar, Nintendo, Game Freak and The Pokémon Company.
 
-The project continues the legacy of **Citra** and is actively developed by a community of contributors.
+## How it works
 
-*Azahar is not affiliated with or endorsed by Nintendo.*
+The main image stays in place during exploration and battle. On the supported Pokémon Y build, Mono3DS recognises game states and brings up controls when needed.
 
-# Installation
+- Open the pause menu with **X**. Use the **D-pad** to choose, **A** to confirm and **B** to return.
+- Battle actions and moves use a compact menu with live move names, types and PP. Bag and party selection overlay the battle and use the full display outside combat.
+- Assign **Swap Screens** to reach the original controls manually, or use **F9** on Windows. On Android with Vulkan, assign **Mono3DS touch cursor** and map the right stick to C-Stick.
+- On Android, **Overlay Options → Virtual Controller** defaults to Auto. A physical controller hides the on-screen buttons while the touch surface stays active.
 
-### Windows
+## Compatibility
 
-Azahar is available as both an installer and a zip archive.
+| Platform | Alpha status |
+| --- | --- |
+| Android 10+ ARM64 | Pokémon Y was physically playtested on the AYANEO Pocket AIR Mini in landscape with Vulkan. This is the reference configuration. |
+| Windows x64 | Portable desktop release. Startup checked. Gameplay feedback on this build is welcome. |
 
-Download the latest release in your preferred format from the [Releases](https://github.com/azahar-emu/azahar/releases) page.
+Automatic menus target one unpatched Pokémon Y executable (title ID `0004000000055E00`). The [profile](src/core/frontend/mono_profile.h) also checks the executable fingerprint. Other revisions, patched games, languages and later events may behave differently. Native labels are English. Other games can use the emulator layouts and manual controls without any promise of automation.
 
-If you are unsure of whether you want to use MSVC or MXE, use MXE.
+Some inherited desktop labels still say Azahar. Battle transitions may temporarily slow down. Keep backups of your saves.
 
----
+## Install
 
-### MacOS
+Download the asset for your platform from [Releases](https://github.com/pixelsinyapocket/Mono3DS/releases) and compare its SHA-256 hash with **SHA256SUMS.txt**. In PowerShell, use `Get-FileHash .\filename -Algorithm SHA256`. Supply your own lawfully obtained game files. No games, firmware or console keys are included.
 
-To download a build that will work on all Macs, you can download the `macos-universal` build on the [Releases](https://github.com/azahar-emu/azahar/releases) page.
+### Android ARM64
 
-Alternatively, if you wish to download a build specifically for your Mac, you can choose either:
+1. **Early testers:** the public signing key differs from the development key. Back up your entire emulator user directory and verify your backup before uninstalling the development app. Android cannot install the public APK over that build. A fresh install may require remapping controls and granting permissions again.
+2. Open the APK and allow installation from your chosen file manager if prompted. Choose a dedicated writable user directory, separate from other emulators, and select your games folder.
+3. The direct-storage build requests broad file access for emulator data. Grant it only if you trust the app. Start in landscape with **Mono3DS (Experimental)**, stereo off, Vulkan and 1× resolution.
 
-- `macos-arm64` for Apple Silicon Macs
-- `macos-x86_64` for Intel Macs
+### Windows x64
 
----
+Extract the whole ZIP to a writable folder. Keep the empty **user** folder, plugins and DLLs beside **Mono3DS.exe**. Run the executable and open your game. Select **Mono3DS (Experimental)** in the screen layouts and turn stereoscopic 3D off. Back up **user** before replacing a portable installation.
 
-### Android
+## Build from source
 
-There are two variants of Azahar available on Android, those being the Vanilla and Google Play builds.
+Use Git with recursive submodules. GitHub’s automatic source ZIP omits the dependency checkouts. Use a short path without spaces on Windows.
 
-The Vanilla build is technically superior, as it uses an alternative method of file management which is faster, but isn't permitted on the Google Play store.
+~~~sh
+git clone --branch v0.2.3-alpha --recurse-submodules https://github.com/pixelsinyapocket/Mono3DS.git
+cd Mono3DS
+~~~
 
-For most users, we currently recommended downloading Azahar on Android via the Google Play Store for ease of accessibility:
+For an existing checkout, run `git submodule update --init --recursive` after checking out the tag.
 
-<a href='https://play.google.com/store/apps/details?id=io.github.lime3ds.android'><img width='180' alt='Get it on Google Play' src='https://raw.githubusercontent.com/pioug/google-play-badges/06ccd9252af1501613da2ca28eaffe31307a4e6d/svg/English.svg'/></a>
+**Android** uses JDK 17 or a compatible newer JDK, Android SDK 37.0, build tools 35.0.0, NDK 27.3.13750724 and SDK CMake 3.31.6. Set `ANDROID_HOME` to the SDK. From `src/android` run `gradlew.bat :app:assembleVanillaRelease` on Windows or `./gradlew :app:assembleVanillaRelease` on Unix. Find the APK in `app/build/outputs/apk/vanilla/release/`. Local builds use a development key unless you supply your own signing configuration.
 
-Alternatively, you can install the app using Obtainium, allowing you to use the Vanilla variant:
-1. Download and install Obtainium from [here](https://github.com/ImranR98/Obtainium/releases) (use the file named `app-release.apk`)
-2. Open Obtainium and click 'Add App'
-3. Type `https://github.com/azahar-emu/azahar` into the 'App Source URL' section
-4. Click 'Add'
-5. Click 'Install', and select the preferred variant
+**Windows** uses the Visual Studio x64 developer prompt, MSVC with Desktop development for C++, Windows SDK, CMake, Ninja, Python and 7-Zip. Qt 6.10.3 is fetched by CMake. From the repository root run
 
-If you wish, you can also simply install the latest APK from the [Releases](https://github.com/azahar-emu/azahar/releases) page.
+~~~bat
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_FFMPEG=OFF -DENABLE_TESTS=OFF -DENABLE_QT_TRANSLATION=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+cmake --build build --target citra_meta
+~~~
 
-Keep in mind that you will not recieve automatic updates when installing via the APK.
+The build produces `build/bin/Release/azahar.exe`. The portable package renames it to **Mono3DS.exe** and includes the runtime files, licences and an empty **user** directory.
 
----
+## Feedback and credits
 
-### Linux
+Use the [issue forms](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) for Mono3DS bugs and feature requests. Include the platform, release and steps to reproduce. Never upload games, saves, system files, keys or unredacted personal information.
 
-The recommended format for using Azahar on Linux is the Flatpak available on Flathub:
-
-<a href='https://flathub.org/apps/org.azahar_emu.Azahar'><img width='180' alt='Download on Flathub' src='https://dl.flathub.org/assets/badges/flathub-badge-en.png'/></a>
-
-Azahar is also available as an AppImage on the [Releases](https://github.com/azahar-emu/azahar/releases) page.
-
-There are two variants of the AppImage available, those being `azahar.AppImage` and `azahar-wayland.AppImage`.
-
-If you are unsure of which variant to use, we recommend using the default `azahar.AppImage`. This is because of upstream issues in the Wayland ecosystem which may cause problems when running the emulator (e.g. [#1162](https://github.com/azahar-emu/azahar/issues/1162)).
-
-Unless you explicitly require native Wayland support (e.g. you are running a system with no Xwayland), the non-Wayland variant is recommended.
-
-The Flatpak build of Azahar also has native Wayland support disabled by default. If you require native Wayland support, it can be enabled using [Flatseal](https://flathub.org/en/apps/com.github.tchx84.Flatseal).
-
-# Build instructions
-
-Please refer this repository's [wiki](https://github.com/azahar-emu/azahar/wiki/Building-From-Source) for build instructions
-
-# How can I contribute?
-
-### Pull requests
-
-If you want to implement a change and have the technical capability to do so, we would be happy to accept your contributions.
-
-If you are contributing a new feature, it is highly suggested that you first make a Feature Request issue to discuss the addition before writing any code. This is to ensure that your time isn't wasted working on a feature which isn't deemed appropriate for the project.
-
-After creating a pull request, please don't repeatedly merge `master` into your branch. A maintainer will update the branch for you if/ when it is appropriate to do so.
-
-### Language translations
-
-Additionally, we are accepting language translations on [Transifex](https://app.transifex.com/azahar/azahar). If you know a non-english language listed on our Transifex page, please feel free to contribute.
-
-> [!NOTE]
-> We are not currently accepting new languages for translation. Please do not request for new languages or language variants to be added.
-
-### Compatibility reports
-
-Even if you don't wish to contribute code or translations, you can help the project by reporting game compatibility data to our compatibility list.
-
-To do so, simply read https://github.com/azahar-emu/compatibility-list/blob/master/CONTRIBUTING.md and follow the instructions.
-
-Contributing compatibility data helps more accurately reflect the current capabilities of the emulator, so it would be highly appreciated if you could go through the reporting process after completing a game.
-
-# Minimum requirements
-
-Below are the minimum requirements to run Azahar:
-
-### Desktop
-
-```
-Operating System: Windows 10 (64-bit), MacOS 13.4 (Ventura), or modern 64-bit Linux
-CPU: x86-64/ARM64 CPU (Windows for ARM not supported).
-     Single core performance higher than 1,800 on Passmark.
-     SSE4.2 required on x86_64.
-GPU: OpenGL 4.3 or Vulkan 1.1 support
-Memory: 2GB of RAM. 4GB is recommended
-```
-### Android
-
-```
-Operating System: Android 10.0+ (64-bit)
-CPU: Snapdragon 835 SoC or better
-GPU: OpenGL ES 3.2 or Vulkan 1.1 support
-Memory: 2GB of RAM. 4GB is recommended
-```
-
-# What's next?
-
-We share public roadmaps for upcoming releases in the form of GitHub milestones.
-
-You can find these at https://github.com/azahar-emu/azahar/milestones.
-
-# Join the conversation
-
-We have a community Discord server where you can chat about the project, keep up to date with the latest announcements, or coordinate emulator development.
-
-Join at https://discord.gg/4ZjMpAp3M6
+Based on [Azahar 2127.1.1](https://github.com/azahar-emu/azahar/tree/5f885223e336d9059835cc37255a3999f7dcb042), building on Citra, Lime3DS and their contributors. Mono3DS modifications by **Pixels inya pocket**. Distributed under the [GNU GPL v3](LICENSE.txt), with later versions where stated. Existing notices and separate dependency terms remain in force. See [third-party credits and source](THIRD_PARTY.md).

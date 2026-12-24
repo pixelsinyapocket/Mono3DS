@@ -29,6 +29,8 @@ namespace Pica {
 class PicaCore;
 }
 
+namespace Mono3DS { class MenuImage; }
+
 namespace Layout {
 struct FramebufferLayout;
 }
@@ -143,6 +145,12 @@ private:
     vk::ShaderModule present_vertex_shader;
     u32 current_pipeline = 0;
 
+    std::unique_ptr<Mono3DS::MenuImage> menu_image;
+    bool original_overlay_drawn{};
+    TextureInfo menu_texture{};
+    std::unique_ptr<StreamBuffer> menu_upload;
+    void UploadMenu();
+    void AllocateImage(TextureInfo& texture, const vk::ImageCreateInfo& image_info);
     std::array<ScreenInfo, 3> screen_infos{};
     PresentUniformData draw_info{};
     vk::ClearColorValue clear_color{};

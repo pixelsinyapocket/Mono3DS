@@ -267,7 +267,7 @@ class EmulationActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        gamepadEventHandler.reset()
+        if (::gamepadEventHandler.isInitialized) gamepadEventHandler.reset()
         super.onPause()
     }
 
@@ -424,6 +424,13 @@ class EmulationActivity : AppCompatActivity() {
                         onBackPressed()
                         return true
                     }
+                }
+                // The 3DS polls held controls. Android repeats must not toggle shortcuts again.
+                if (event.repeatCount > 0 &&
+                    (event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+                        event.isFromSource(InputDevice.SOURCE_JOYSTICK))
+                ) {
+                    return true
                 }
                 return gamepadEventHandler.handleKeyPress(event)
             }

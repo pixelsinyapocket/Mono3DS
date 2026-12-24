@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include <algorithm>
 #include <iomanip>
 #include <memory>
 #include <ranges>
@@ -15,6 +16,7 @@
 #include "common/setting_keys.h"
 #include "common/settings.h"
 #include "core/core.h"
+#include "core/frontend/mono_panel.h"
 #include "core/hle/service/cfg/cfg.h"
 #include "core/hle/service/service.h"
 #include "input_common/main.h"
@@ -247,6 +249,8 @@ void Config::ReadValues() {
 
     ReadSetting("Layout", Settings::values.layout_option);
     ReadSetting("Layout", Settings::values.screen_gap);
+    Mono3DS::overlay_percent = std::clamp(
+        GetSettingFromKey<int>("Layout", "mono_overlay_percent", 80), 40, 100);
     ReadSetting("Layout", Settings::values.small_screen_position);
     ReadSetting("Layout", Settings::values.large_screen_proportion);
     ReadSetting("Layout", Settings::values.custom_top_x);

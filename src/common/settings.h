@@ -52,6 +52,7 @@ enum class LayoutOption : u32 { // Shouldn't these have set numbers to prevent l
 #endif
     HybridScreen,
     CustomLayout,
+    Mono3DS,
 };
 
 enum class InputMappingType : u8 { AllControllers, Guid, GuidPort };
@@ -596,6 +597,8 @@ struct Values {
     SwitchableSetting<bool> simulate_3ds_gpu_timings{false, Keys::simulate_3ds_gpu_timings};
 
     SwitchableSetting<LayoutOption> layout_option{LayoutOption::Default, Keys::layout_option};
+    // Session state only. Never overwrite the normal screen order.
+    std::atomic_bool mono_overlay{false};
     SwitchableSetting<bool> swap_screen{false, Keys::swap_screen};
     SwitchableSetting<bool> upright_screen{false, Keys::upright_screen};
     SwitchableSetting<SecondaryDisplayLayout> secondary_display_layout{

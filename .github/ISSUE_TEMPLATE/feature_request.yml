@@ -1,28 +1,18 @@
-name: Feature Request
-description: File a feature request
-labels: ["enhancement"]
+name: Feature request
+description: Suggest a Mono3DS improvement to Pixels inya pocket.
+title: "[Feature] "
 body:
-  - type: markdown
-    attributes:
-      value: Tech support does not belong here. You should only file an issue here if you are requesting a feature you believe would make Azahar better.
-  - type: checkboxes
-    attributes:
-      label: Is there an existing issue for this?
-      description: Please search to see if an issue already exists for the feature you are requesting.
-      options:
-      - label: I have searched the existing issues
-        required: true
   - type: textarea
-    id: what-feature
+    id: problem
     attributes:
-      label: What feature are you suggesting?
-      description: A brief description of the requested feature.
+      label: What are you trying to do?
+      description: Include your platform and relevant controls or screen layout.
     validations:
       required: true
   - type: textarea
-    id: why-feature
+    id: idea
     attributes:
-      label: Why would this feature be useful?
-      description: A brief description of why this feature would make Azahar better.
+      label: What would improve the experience?
+      description: Describe what you would like to happen and any workaround you use today.
     validations:
       required: true

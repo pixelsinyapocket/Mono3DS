@@ -28,6 +28,7 @@ public:
     float touch_x = 0.0f;       ///< Touchpad X-position
     float touch_y = 0.0f;       ///< Touchpad Y-position
 
+    unsigned tap_polls = 0;
     u64 press_count = 0;       ///< Number of touches that have started
     float last_press_x = 0.0f; ///< X-position of the most recent touch before its release
     float last_press_y = 0.0f; ///< Y-position of the most recent touch before its release
@@ -46,6 +47,12 @@ private:
         std::tuple<float, float, bool> GetStatus() const override {
             if (auto state = touch_state.lock()) {
                 std::scoped_lock guard{state->mutex};
+                if (state->tap_polls) {
+                    --state->tap_polls;
+                    seen_press_count = state->press_count;
+                    if (!state->touch_pressed)
+                        return std::make_tuple(state->last_press_x, state->last_press_y, true);
+                }
                 // Make sure touch events that are shorter than the read period are also seen.
                 if (!state->touch_pressed && seen_press_count != state->press_count) {
                     seen_press_count = state->press_count;
@@ -161,6 +168,10 @@ bool EmuWindow::TouchPressed(unsigned framebuffer_x, unsigned framebuffer_y) {
         static_cast<float>(framebuffer_y - framebuffer_layout.bottom_screen.top) /
         (framebuffer_layout.bottom_screen.bottom - framebuffer_layout.bottom_screen.top);
 
+    if (framebuffer_layout.mono_panel != Mono3DS::Panel::Full &&
+        !Mono3DS::MapTouch(framebuffer_layout.mono_panel, touch_state->touch_x, touch_state->touch_y)) {
+        return false;
+    }
     if (!framebuffer_layout.is_rotated) {
         std::swap(touch_state->touch_x, touch_state->touch_y);
         touch_state->touch_x = 1.f - touch_state->touch_x;
@@ -168,6 +179,8 @@ bool EmuWindow::TouchPressed(unsigned framebuffer_x, unsigned framebuffer_y) {
 
     if (!touch_state->touch_pressed) {
         touch_state->press_count++;
+        // Preserve short taps through one game input frame on the X menu.
+        touch_state->tap_polls = framebuffer_layout.mono_panel == Mono3DS::Panel::Pause ? 13 : 0;
     }
     touch_state->touch_pressed = true;
     return true;
@@ -238,6 +251,16 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
             layout = Layout::CustomFrameLayout(
                 width, height, Settings::values.swap_screen.GetValue(), is_portrait_mode);
             break;
+        case Settings::LayoutOption::Mono3DS:
+            layout = Layout::MonoFrameLayout(width, height, Settings::values.upright_screen.GetValue());
+            if ((!layout.bottom_screen_enabled || layout.mono_panel != framebuffer_layout.mono_panel ||
+                 layout.bottom_screen != framebuffer_layout.bottom_screen) && framebuffer_layout.bottom_overlay &&
+                framebuffer_layout.bottom_screen_enabled && touch_state) {
+                TouchReleased();
+                std::scoped_lock guard(touch_state->mutex);
+                touch_state->tap_polls = 0;
+            }
+            break;
         case Settings::LayoutOption::SingleScreen:
             layout =
                 Layout::SingleFrameLayout(width, height, Settings::values.swap_screen.GetValue(),
@@ -290,6 +313,8 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
         layout = Layout::GetCardboardSettings(layout);
     }
     layout.render_3d_mode = stereo_option;
+    if (!is_secondary)
+        Mono3DS::displayed = layout.mono_panel;
     NotifyFramebufferLayoutChanged(layout);
 }
 

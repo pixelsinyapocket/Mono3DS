@@ -150,6 +150,8 @@ class GamepadEventHandler(
     fun handleHotkey(bindedButton: Int): Boolean {
         Log.debug("Handling hotkey button press: " + bindedButton)
         when (bindedButton) {
+            Hotkey.MONO_CURSOR.button -> NativeLibrary.toggleMonoCursor()
+
             Hotkey.SWAP_SCREEN.button -> screenAdjustmentUtil.swapScreen()
 
             Hotkey.CYCLE_LAYOUT.button -> screenAdjustmentUtil.cycleLayouts()

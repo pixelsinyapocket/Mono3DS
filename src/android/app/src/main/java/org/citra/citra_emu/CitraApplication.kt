@@ -58,7 +58,7 @@ class CitraApplication : Application() {
         NativeLibrary.logDeviceInfo()
         logDeviceInfo()
         createNotificationChannel()
-        NativeLibrary.playTimeManagerInit()
+        if (!PermissionsHandler.needsStorageRecovery()) NativeLibrary.playTimeManagerInit()
     }
 
     fun logDeviceInfo() {

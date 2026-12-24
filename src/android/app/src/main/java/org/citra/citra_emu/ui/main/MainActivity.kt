@@ -84,6 +84,13 @@ class MainActivity :
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Do not restore fragments, read settings or initialize NAND before access is restored.
+        if (PermissionsHandler.needsStorageRecovery()) {
+            installSplashScreen()
+            ThemeUtil.setTheme(this)
+            super.onCreate(null)
+            return
+        }
         RefreshRateUtil.enforceRefreshRate(this)
 
         val splashScreen = installSplashScreen()
@@ -106,7 +113,9 @@ class MainActivity :
         ThemeUtil.themeChangeListener(this)
         ThemeUtil.setTheme(this)
         super.onCreate(savedInstanceState)
-        NativeLibrary.initMultiplayer()
+        if (DirectoryInitialization.areCitraDirectoriesReady()) {
+            NativeLibrary.initMultiplayer()
+        }
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -214,6 +223,20 @@ class MainActivity :
     }
 
     override fun onResume() {
+        if (!::binding.isInitialized) {
+            super.onResume()
+            if (PermissionsHandler.needsStorageRecovery()) {
+                if (supportFragmentManager.findFragmentByTag(GrantMissingFilesystemPermissionFragment.TAG) == null) {
+                    GrantMissingFilesystemPermissionFragment.newInstance()
+                        .show(supportFragmentManager, GrantMissingFilesystemPermissionFragment.TAG)
+                }
+            } else {
+                DirectoryInitialization.start()
+                NativeLibrary.playTimeManagerInit()
+                recreate()
+            }
+            return
+        }
         checkUserPermissions()
 
         ThemeUtil.setCorrectTheme(this)

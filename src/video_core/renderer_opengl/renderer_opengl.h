@@ -12,6 +12,8 @@
 #include "video_core/renderer_opengl/gl_resource_manager.h"
 #include "video_core/renderer_opengl/gl_state.h"
 
+namespace Mono3DS { class MenuImage; }
+
 namespace Layout {
 struct FramebufferLayout;
 }
@@ -96,6 +98,8 @@ private:
     std::array<OGLSampler, 2> samplers;
 
     // Display information for top and bottom screens respectively
+    std::unique_ptr<Mono3DS::MenuImage> menu_image;
+    ScreenInfo menu_screen{};
     std::array<ScreenInfo, 3> screen_infos;
 
     // Shader uniform location indices

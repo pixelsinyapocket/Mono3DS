@@ -369,6 +369,7 @@ object GamepadHelper {
     )
     val hotKeys = listOf(
         InputMappingSetting.HOTKEY_ENABLE,
+        InputMappingSetting.HOTKEY_MONO_CURSOR,
         InputMappingSetting.HOTKEY_SWAP,
         InputMappingSetting.HOTKEY_CYCLE_LAYOUT,
         InputMappingSetting.HOTKEY_CLOSE_GAME,
@@ -381,6 +382,7 @@ object GamepadHelper {
     )
     val hotkeyTitles = listOf(
         R.string.controller_hotkey_enable_button,
+        R.string.mono_cursor,
         R.string.emulation_swap_screens,
         R.string.emulation_cycle_landscape_layouts,
         R.string.emulation_close_game,

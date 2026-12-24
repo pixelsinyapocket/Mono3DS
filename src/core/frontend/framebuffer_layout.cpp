@@ -8,6 +8,7 @@
 #include "common/settings.h"
 #include "core/3ds.h"
 #include "core/frontend/framebuffer_layout.h"
+#include "core/frontend/mono_profile.h"
 
 namespace Layout {
 
@@ -117,6 +118,73 @@ FramebufferLayout PortraitOriginalLayout(u32 width, u32 height, bool swapped, bo
     res.top_screen = res.top_screen.TranslateY(shiftY);
     res.bottom_screen = res.bottom_screen.TranslateY(shiftY);
     return res;
+}
+
+FramebufferLayout MonoFrameLayout(u32 width, u32 height, bool upright) {
+    if (upright) {
+        std::swap(width, height);
+    }
+    FramebufferLayout layout{width, height, true, Settings::values.mono_overlay.load(), {}, {},
+                             !upright};
+    const auto top = MaxRectangle<u32>({0, 0, width, height}, TOP_SCREEN_ASPECT_RATIO);
+    layout.top_screen = top.TranslateX((width - top.GetWidth()) / 2)
+                            .TranslateY((height - top.GetHeight()) / 2);
+
+    layout.bottom_overlay = true;
+    if (layout.bottom_screen_enabled && Mono3DS::active.load() && !upright &&
+        layout.render_3d_mode == Settings::StereoRenderOption::Off) {
+        const auto& image = layout.top_screen;
+        layout.mono_panel = Mono3DS::panel.load();
+        const auto original = Mono3DS::original.load();
+        if (layout.mono_panel == Mono3DS::Panel::Full && original == Mono3DS::Original::Primary) {
+            const auto lower = MaxRectangle<u32>({0,0,width,height}, BOT_SCREEN_ASPECT_RATIO);
+            layout.bottom_screen = lower.TranslateX((width-lower.GetWidth())/2)
+                                        .TranslateY((height-lower.GetHeight())/2);
+            layout.top_screen_enabled = false;
+        } else if (layout.mono_panel == Mono3DS::Panel::Full && original == Mono3DS::Original::Both) {
+            // Keep prompts and detail text visible above the active touch surface.
+            const auto upper = MaxRectangle<u32>({0,0,width,height/2}, TOP_SCREEN_ASPECT_RATIO);
+            const auto lower = MaxRectangle<u32>({0,0,width,height/2}, BOT_SCREEN_ASPECT_RATIO);
+            layout.top_screen = upper.TranslateX((width-upper.GetWidth())/2)
+                                     .TranslateY(height/2-upper.GetHeight());
+            layout.bottom_screen = lower.TranslateX((width-lower.GetWidth())/2).TranslateY(height/2);
+        } else if (layout.mono_panel == Mono3DS::Panel::Full &&
+                   original == Mono3DS::Original::BattleOverlay) {
+            // Use the game's own 4:3 controls at 2x on the PAM. Anchor in the lower
+            // letterbox, clear of the player's left and opponent's upper HP bars.
+            const u32 w = image.GetWidth() / 2;
+            const u32 h = w * 3 / 4;
+            const u32 right = image.right - image.GetWidth() / 60;
+            const u32 bottom = height - image.GetHeight() / 48;
+            layout.bottom_screen = {right - w, bottom - h, right, bottom};
+        } else if (layout.mono_panel == Mono3DS::Panel::Pause) {
+            const u32 w = image.GetWidth() * 13 / 40;
+            const u32 h = w * 3 / 2;
+            const u32 right = image.right - image.GetWidth() / 60;
+            const u32 y = (height - h) / 2;
+            layout.bottom_screen = {right-w,y,right,y+h};
+        } else if (layout.mono_panel != Mono3DS::Panel::Full) {
+            // Two equal columns and rows. The main screen never moves.
+            const u32 w = image.GetWidth() / 4;
+            const u32 h = w * 27 / 80;
+            const u32 right = image.right - image.GetWidth() / 60;
+            const u32 bottom = height - image.GetHeight() / 48;
+            layout.bottom_screen = {right - 2 * w, bottom - 2 * h, right, bottom};
+        } else {
+            // Keep every control reachable on unfamiliar and full-menu screens.
+            const auto lower = MaxRectangle<u32>({0, 0, image.GetWidth(), image.GetHeight() * Mono3DS::overlay_percent.load() / 100},
+                                                  BOT_SCREEN_ASPECT_RATIO);
+            layout.bottom_screen = lower.TranslateX(image.right - lower.GetWidth())
+                                       .TranslateY(image.bottom - lower.GetHeight());
+        }
+        return layout;
+    }
+    // Keep a valid touch rectangle even while hidden. Anchor it inside the game image.
+    const auto bottom = MaxRectangle<u32>({0, 0, top.GetWidth(), top.GetHeight() / 2},
+                                          BOT_SCREEN_ASPECT_RATIO);
+    layout.bottom_screen = bottom.TranslateX(layout.top_screen.right - bottom.GetWidth())
+                               .TranslateY(layout.top_screen.bottom - bottom.GetHeight());
+    return upright ? reverseLayout(layout) : layout;
 }
 
 FramebufferLayout SingleFrameLayout(u32 width, u32 height, bool swapped, bool upright) {
@@ -475,6 +543,11 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
                                                Settings::values.custom_bottom_height.GetValue()),
                                   Settings::values.swap_screen.GetValue(), is_portrait);
             break;
+        case Settings::LayoutOption::Mono3DS:
+            layout = MonoFrameLayout(Core::kScreenTopWidth * res_scale,
+                                     Core::kScreenTopHeight * res_scale,
+                                     Settings::values.upright_screen.GetValue());
+            break;
         case Settings::LayoutOption::SingleScreen: {
             const bool swap_screens = is_secondary || Settings::values.swap_screen.GetValue();
             if (swap_screens) {
@@ -703,6 +776,10 @@ std::pair<unsigned, unsigned> GetMinimumSizeFromLayout(Settings::LayoutOption la
     u32 min_width, min_height;
 
     switch (layout) {
+    case Settings::LayoutOption::Mono3DS:
+        min_width = Core::kScreenTopWidth;
+        min_height = Core::kScreenTopHeight;
+        break;
     case Settings::LayoutOption::SingleScreen:
 #ifndef ANDROID
     case Settings::LayoutOption::SeparateWindows:

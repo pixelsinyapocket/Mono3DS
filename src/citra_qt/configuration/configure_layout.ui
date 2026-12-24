@@ -121,6 +121,11 @@
                  <string>Custom Layout</string>
                 </property>
                </item>
+               <item>
+                <property name="text">
+                 <string>Mono3DS (Experimental)</string>
+                </property>
+               </item>
               </widget>
              </item>
             </layout>

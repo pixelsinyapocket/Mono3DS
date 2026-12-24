@@ -223,6 +223,12 @@ object NativeLibrary {
      */
     external fun swapScreens(swapScreens: Boolean, rotation: Int)
 
+    @JvmStatic
+    external fun toggleMonoCursor()
+
+    @JvmStatic
+    external fun toggleMonoOverlay()
+
     external fun initializeGpuDriver(
         hookLibDir: String?,
         customDriverDir: String?,

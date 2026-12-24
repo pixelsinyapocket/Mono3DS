@@ -6,6 +6,7 @@
 
 #include "common/math_util.h"
 #include "common/settings.h"
+#include "core/frontend/mono_panel.h"
 
 namespace Layout {
 
@@ -41,6 +42,8 @@ struct FramebufferLayout {
     bool additional_screen_is_bottom = false;
     Common::Rectangle<u32> additional_screen;
     CardboardSettings cardboard;
+    bool bottom_overlay = false;
+    Mono3DS::Panel mono_panel = Mono3DS::Panel::Full;
 
     /**
      * Returns the ratio of pixel size of the top screen, compared to the native size of the 3DS
@@ -98,6 +101,9 @@ FramebufferLayout PortraitTopFullFrameLayout(u32 width, u32 height, bool is_swap
  */
 FramebufferLayout PortraitOriginalLayout(u32 width, u32 height, bool is_swapped,
                                          bool upright = false);
+
+/// Native-aspect top screen with an optional touch overlay.
+FramebufferLayout MonoFrameLayout(u32 width, u32 height, bool upright);
 
 /**
  * Factory method for constructing a FramebufferLayout with only the top or bottom screen

@@ -152,6 +152,11 @@ enum class InputMappingSetting(
         CitraSettings.SECTION_CONTROLS,
         outKey = Hotkey.CLOSE_GAME.button
     ),
+    HOTKEY_MONO_CURSOR(
+        "hotkey_mono_cursor",
+        CitraSettings.SECTION_CONTROLS,
+        outKey = Hotkey.MONO_CURSOR.button
+    ),
     HOTKEY_SWAP(
         SettingKeys.hotkey_swap(),
         CitraSettings.SECTION_CONTROLS,

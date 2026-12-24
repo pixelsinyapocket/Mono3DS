@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "video_core/mono_menu.h"
 #include "common/logging/log.h"
 #include "common/microprofile.h"
 #include "common/settings.h"
@@ -721,7 +722,7 @@ void RendererOpenGL::DrawScreens(const Layout::FramebufferLayout& layout, bool f
     }
 
     glUniform1i(uniform_layer, 0);
-    if (!Settings::values.swap_screen.GetValue()) {
+    if (layout.bottom_overlay || !Settings::values.swap_screen.GetValue()) {
         DrawTopScreen(layout, top_screen);
         glUniform1i(uniform_layer, 0);
         ApplySecondLayerOpacity(layout.bottom_opacity);
@@ -837,6 +838,30 @@ void RendererOpenGL::DrawBottomScreen(const Layout::FramebufferLayout& layout,
 
     switch (layout.render_3d_mode) {
     case Settings::StereoRenderOption::Off: {
+        if (layout.mono_panel != Mono3DS::Panel::Full) {
+            if (!menu_image) {
+                menu_image = std::make_unique<Mono3DS::MenuImage>();
+                menu_screen.texture.resource.Create();
+                menu_screen.display_texture = menu_screen.texture.resource.handle;
+                menu_screen.display_texcoords = {0.f, 1.f, 1.f, 0.f};
+
+            }
+            if (menu_image->Update(layout.mono_panel)) {
+                menu_screen.texture.width = menu_image->width;
+                menu_screen.texture.height = menu_image->height;
+                state.texture_units[0].texture_2d = menu_screen.display_texture;
+                state.Apply();
+                glActiveTexture(GL_TEXTURE0);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, menu_screen.texture.width,
+                             menu_screen.texture.height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                             menu_image->pixels.data());
+            }
+            glUniform1i(uniform_layer, 2);
+            DrawSingleScreen(menu_screen, bottom_screen_left, bottom_screen_top,
+                             bottom_screen_width, bottom_screen_height, orientation);
+            glUniform1i(uniform_layer, 0);
+            return;
+        }
         DrawSingleScreen(screen_infos[2], bottom_screen_left, bottom_screen_top,
                          bottom_screen_width, bottom_screen_height, orientation);
         break;

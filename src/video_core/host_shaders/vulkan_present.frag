@@ -36,5 +36,10 @@ vec4 GetScreen(int screen_id) {
 }
 
 void main() {
+    if (layer == 2) {
+        color = texture(screen_textures[2], frag_tex_coord.yx);
+        if (color.a < 0.5) discard;
+        return;
+    }
     color = GetScreen(screen_id_l);
 }

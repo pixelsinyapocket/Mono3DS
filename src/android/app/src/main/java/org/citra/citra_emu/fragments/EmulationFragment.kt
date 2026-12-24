@@ -75,6 +75,7 @@ import org.citra.citra_emu.model.Game
 import org.citra.citra_emu.utils.DirectoryInitialization
 import org.citra.citra_emu.utils.DirectoryInitialization.DirectoryInitializationState
 import org.citra.citra_emu.utils.EmulationLifecycleUtil
+import org.citra.citra_emu.overlay.ControllerVisibility
 import org.citra.citra_emu.utils.EmulationMenuSettings
 import org.citra.citra_emu.utils.GameHelper
 import org.citra.citra_emu.utils.GameIconUtils
@@ -734,7 +735,6 @@ class EmulationFragment :
         popupMenu.menuInflater.inflate(R.menu.menu_overlay_options, popupMenu.menu)
 
         popupMenu.menu.apply {
-            findItem(R.id.menu_show_overlay).isChecked = EmulationMenuSettings.showOverlay
             findItem(R.id.menu_performance_overlay_show).isChecked =
                 activeSettings.get(BooleanSetting.PERF_OVERLAY_ENABLE)
             findItem(R.id.menu_haptic_feedback).isChecked = EmulationMenuSettings.hapticFeedback
@@ -747,8 +747,21 @@ class EmulationFragment :
         popupMenu.setOnMenuItemClickListener {
             when (it.itemId) {
                 R.id.menu_show_overlay -> {
-                    EmulationMenuSettings.showOverlay = !EmulationMenuSettings.showOverlay
-                    binding.surfaceInputOverlay.refreshControls()
+                    MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.controller_visibility)
+                        .setSingleChoiceItems(
+                            arrayOf(
+                                getString(R.string.auto),
+                                getString(R.string.controller_always_show),
+                                getString(R.string.controller_always_hide)
+                            ),
+                            EmulationMenuSettings.controllerVisibility.ordinal
+                        ) { dialog, index ->
+                            EmulationMenuSettings.controllerVisibility = ControllerVisibility.entries[index]
+                            binding.surfaceInputOverlay.refreshControls()
+                            dialog.dismiss()
+                        }
+                        .show()
                     true
                 }
 
@@ -976,6 +989,9 @@ class EmulationFragment :
             ScreenLayout.HYBRID_SCREEN.int ->
                 R.id.menu_screen_layout_hybrid
 
+            ScreenLayout.MONO_3DS.int ->
+                R.id.menu_screen_layout_mono
+
             ScreenLayout.CUSTOM_LAYOUT.int ->
                 R.id.menu_screen_layout_custom
 
@@ -1007,6 +1023,11 @@ class EmulationFragment :
 
                 R.id.menu_screen_layout_original -> {
                     screenAdjustmentUtil.changeScreenOrientation(ScreenLayout.ORIGINAL.int)
+                    true
+                }
+
+                R.id.menu_screen_layout_mono -> {
+                    screenAdjustmentUtil.changeScreenOrientation(ScreenLayout.MONO_3DS.int)
                     true
                 }
 

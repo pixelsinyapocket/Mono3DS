@@ -18,6 +18,12 @@ import org.citra.citra_emu.utils.EmulationMenuSettings
 
 class ScreenAdjustmentUtil(private val context: Context, private val windowManager: WindowManager) {
     fun swapScreen() {
+        if (!NativeLibrary.isPortraitMode() &&
+            CitraSettings.activeSettings.get(IntSetting.SCREEN_LAYOUT) == ScreenLayout.MONO_3DS.int
+        ) {
+            NativeLibrary.toggleMonoOverlay()
+            return
+        }
         val isEnabled = !EmulationMenuSettings.swapScreens
         val displayRotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             context.display.rotation

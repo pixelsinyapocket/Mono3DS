@@ -1351,6 +1351,19 @@ class SettingsFragmentPresenter(
             add(
                 SliderSetting(
                     editingSettings,
+                    IntSetting.MONO_OVERLAY_PERCENT,
+                    R.string.mono_overlay_size,
+                    R.string.mono_overlay_size_description,
+                    40,
+                    100,
+                    "%",
+                    IntSetting.MONO_OVERLAY_PERCENT.key,
+                    IntSetting.MONO_OVERLAY_PERCENT.defaultValue.toFloat()
+                )
+            )
+            add(
+                SliderSetting(
+                    editingSettings,
                     IntSetting.SCREEN_GAP,
                     R.string.screen_gap,
                     R.string.screen_gap_description,

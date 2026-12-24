@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <vector>
@@ -29,6 +30,11 @@ public:
     /// Handles movement of touch pointer
     void OnTouchMoved(int x, int y);
 
+    CursorInfo GetCursorInfo() const override;
+    void SetCursorEnabled(bool enabled);
+    bool CursorButton(int button, bool pressed);
+    bool CursorStick(float x, float y);
+
     void MakeCurrent() override;
 
     void DoneCurrent() override;
@@ -47,6 +53,11 @@ public:
     virtual void StopPresenting() {}
 
 protected:
+    std::atomic_bool cursor_enabled{}, cursor_down{};
+    std::atomic<float> cursor_x{0.5f}, cursor_y{0.5f}, stick_x{}, stick_y{};
+    bool consume_a{}, consume_b{};
+    void AdvanceCursor();
+
     void OnFramebufferSizeChanged();
 
     void ReportFrameWork();

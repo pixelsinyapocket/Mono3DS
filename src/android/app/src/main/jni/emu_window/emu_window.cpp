@@ -48,10 +48,84 @@ void EmuWindow_Android::OnTouchMoved(int x, int y) {
     TouchMoved((unsigned)std::max(x, 0), (unsigned)std::max(y, 0));
 }
 
+Frontend::EmuWindow::CursorInfo EmuWindow_Android::GetCursorInfo() const {
+    if (!cursor_enabled.load())
+        return {};
+    const auto& layout = GetFramebufferLayout();
+    if (!layout.bottom_overlay || !layout.bottom_screen_enabled)
+        return {};
+    const auto& rect = layout.bottom_screen;
+    return {true, cursor_x.load() * (rect.GetWidth() - 1),
+            cursor_y.load() * (rect.GetHeight() - 1)};
+}
+
+void EmuWindow_Android::SetCursorEnabled(bool enabled) {
+    cursor_enabled = false;
+    if (cursor_down.exchange(false))
+        TouchReleased();
+    stick_x = stick_y = 0.f;
+    cursor_enabled = enabled;
+}
+
+bool EmuWindow_Android::CursorButton(int button, bool pressed) {
+    if (button != InputManager::N3DS_BUTTON_A && button != InputManager::N3DS_BUTTON_B)
+        return false;
+    const bool confirm = button == InputManager::N3DS_BUTTON_A;
+    bool& captured = confirm ? consume_a : consume_b;
+    if (!pressed) {
+        if (!captured)
+            return false;
+        captured = false;
+        if (confirm && cursor_down.exchange(false))
+            TouchReleased();
+        return true;
+    }
+    if (captured)
+        return true;
+    const auto cursor = GetCursorInfo();
+    if (!cursor.visible)
+        return false;
+    captured = true;
+    if (confirm) {
+        const auto& rect = GetFramebufferLayout().bottom_screen;
+        cursor_down = TouchPressed(rect.left + static_cast<u32>(cursor.projected_x),
+                                   rect.top + static_cast<u32>(cursor.projected_y));
+    } else {
+        SetCursorEnabled(false);
+    }
+    return true;
+}
+
+bool EmuWindow_Android::CursorStick(float x, float y) {
+    if (!GetCursorInfo().visible)
+        return false;
+    stick_x = std::abs(x) > 0.18f ? x : 0.f;
+    stick_y = std::abs(y) > 0.18f ? y : 0.f;
+    return true;
+}
+
+void EmuWindow_Android::AdvanceCursor() {
+    if (!GetCursorInfo().visible) {
+        SetCursorEnabled(false);
+        return;
+    }
+    // Normalized units, equivalent to six native touch pixels per VBlank.
+    cursor_x = std::clamp(cursor_x.load() + stick_x.load() * (6.f / 320), 0.f, 1.f);
+    cursor_y = std::clamp(cursor_y.load() + stick_y.load() * (6.f / 240), 0.f, 1.f);
+    if (cursor_down.load()) {
+        const auto cursor = GetCursorInfo();
+        const auto& rect = GetFramebufferLayout().bottom_screen;
+        TouchMoved(rect.left + static_cast<u32>(cursor.projected_x),
+                   rect.top + static_cast<u32>(cursor.projected_y));
+    }
+}
+
 void EmuWindow_Android::ReportFrameWork() {
     if (is_secondary) {
         return;
     }
+    if (cursor_enabled.load())
+        AdvanceCursor();
     auto& system = Core::System::GetInstance();
     if (!system.perf_stats) {
         return;
