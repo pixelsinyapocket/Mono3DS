@@ -1,0 +1,127 @@
+<resources>
+    <string name="mono_mode">Presentation</string>
+    <string name="mono_mode_help">Choose how Mono3DS displays this game.</string>
+    <string-array name="mono_mode_items">
+        <item>Automatic</item>
+        <item>Primary only</item>
+        <item>Overlay</item>
+        <item>Original dual screen</item>
+    </string-array>
+    <integer-array name="mono_mode_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </integer-array>
+    <string name="mono_position">Overlay position</string>
+    <string name="mono_position_help">Automatic placement uses free space when available.</string>
+    <string-array name="mono_position_items">
+        <item>Adaptive</item>
+        <item>Top left</item>
+        <item>Top right</item>
+        <item>Bottom left</item>
+        <item>Bottom right</item>
+        <item>Centre</item>
+    </string-array>
+    <integer-array name="mono_position_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+        <item>5</item>
+    </integer-array>
+    <string name="mono_opacity">Overlay opacity</string>
+    <string name="mono_opacity_help">Applies to the original touch screen overlay.</string>
+    <string name="mono_menu_scale">Native menu scale</string>
+    <string name="mono_menu_scale_help">Adjust Mono3DS battle and pause menus.</string>
+    <string name="mono_peek">Hold to peek</string>
+    <string name="mono_peek_help">Reserves the selected mapped button in the Mono3DS layout.</string>
+    <string-array name="mono_peek_items">
+        <item>Off</item>
+        <item>L3 (if unassigned)</item>
+        <item>Select</item>
+        <item>L</item>
+        <item>R</item>
+        <item>Y</item>
+    </string-array>
+    <integer-array name="mono_peek_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+        <item>5</item>
+    </integer-array>
+    <string name="mono_cursor_mode">Right stick cursor</string>
+    <string name="mono_cursor_help">Use the mapped C-stick for touch while the cursor is active.</string>
+    <string-array name="mono_cursor_items">
+        <item>Off</item>
+        <item>While peeking</item>
+        <item>When touch screen is visible</item>
+    </string-array>
+    <integer-array name="mono_cursor_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </integer-array>
+    <string name="mono_press">Touch and drag</string>
+    <string name="mono_press_help">Hold to drag. Choose a different button from peek. Conflicts use R or L.</string>
+    <string-array name="mono_press_items">
+        <item>R</item>
+        <item>L</item>
+        <item>A</item>
+        <item>Y</item>
+        <item>Select</item>
+    </string-array>
+    <integer-array name="mono_press_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+    </integer-array>
+    <string name="mono_map_enabled">AreaNav minimap</string>
+    <string name="mono_map_enabled_help">Hold peek for the complete navigation screen.</string>
+    <string-array name="mono_map_enabled_items">
+        <item>Off</item>
+        <item>When detected</item>
+    </string-array>
+    <integer-array name="mono_map_enabled_values">
+        <item>0</item>
+        <item>1</item>
+    </integer-array>
+    <string name="mono_map_corner">Minimap corner</string>
+    <string name="mono_map_corner_help">Choose where the map appears.</string>
+    <string-array name="mono_map_corner_items">
+        <item>Top left</item>
+        <item>Top right</item>
+        <item>Bottom left</item>
+        <item>Bottom right</item>
+    </string-array>
+    <integer-array name="mono_map_corner_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </integer-array>
+    <string name="mono_map_size">Minimap width</string>
+    <string name="mono_map_size_help">Relative to the gameplay image.</string>
+    <string name="mono_map_opacity">Minimap opacity</string>
+    <string name="mono_map_opacity_help">Adjust only the minimap.</string>
+    <string name="mono_move_details">Move details</string>
+    <string name="mono_move_details_help">Base values for the selected move. Dashes indicate unavailable or variable values.</string>
+    <string-array name="mono_move_details_items">
+        <item>Off</item>
+        <item>Base power and accuracy</item>
+    </string-array>
+    <integer-array name="mono_move_details_values">
+        <item>0</item>
+        <item>1</item>
+    </integer-array>
+    <string name="mono_quick_menu">Mono3DS quick menu</string>
+    <string name="mono_continue">Continue Playing</string>
+    <string name="mono_no_continue">No recently played game in this list.</string>
+    <string name="mono_confirm_state_save">Replace the selected save state? Your in-game save is separate.</string>
+    <string name="mono_confirm_state_load">Load this state and discard current unsaved progress?</string>
+</resources>

@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "common/mono_settings.h"
 #include <string_view>
 #include <utility>
 #include "audio_core/dsp_interface.h"
@@ -235,6 +236,8 @@ void RestoreGlobalState(bool is_powered_on) {
     values.texture_sampling.SetGlobal(true);
     values.delay_game_render_thread_us.SetGlobal(true);
     values.simulate_3ds_gpu_timings.SetGlobal(true);
+    for (auto& option : Mono3DS::options)
+        option.SetGlobal(true);
     values.layout_option.SetGlobal(true);
     values.portrait_layout_option.SetGlobal(true);
     values.secondary_display_layout.SetGlobal(true);

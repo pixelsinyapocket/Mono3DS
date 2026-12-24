@@ -136,6 +136,8 @@ struct Values {
     bool game_dir_deprecated_deepscan;
     QVector<UISettings::GameDir> game_dirs;
     QStringList recent_files;
+    QString last_played;
+    bool performance_hud{};
     QString last_artic_base_addr;
     QVector<u64> favorited_ids;
 

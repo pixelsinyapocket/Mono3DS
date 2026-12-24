@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "core/frontend/mono_panel.h"
 #include "common/arch.h"
 #include "common/archives.h"
 #include "common/microprofile.h"
@@ -433,6 +434,19 @@ void PicaCore::HandleSpecialRegBatch(u32 id, const u32* values, u32 count) {
     case PICA_REG_INDEX(vs.uniform_setup.set_value[6]):
     case PICA_REG_INDEX(vs.uniform_setup.set_value[7]): {
         const auto range = vs_setup.WriteUniformFloatRegRange(regs.internal.vs, values, count);
+        // AreaNav submits the map and its heading as two sprite quads at c64.
+        // The first float is written separately. Match the remaining UV bounds,
+        // dimensions and centre offsets, independent of texture allocation.
+        if (count == 7 && range && range->first_index == 64 && Mono3DS::watch_area_nav) {
+            if (values[3] == 0x43be0000 && values[4] == 0x43870000 && // 380 x 270
+                values[1] == 0x3f3e0000 && values[2] == 0x3ef20000 &&
+                values[5] == 0xc33e0000 && values[6] == 0x43070000)
+                Mono3DS::area_nav_draws |= 1;
+            if (values[3] == 0x43000000 && values[4] == 0x41e80000 && // 128 x 29
+                values[1] == 0x3f780000 && values[2] == 0x3dc00000 &&
+                values[5] == 0xc2800000 && values[6] == 0x41680000)
+                Mono3DS::area_nav_draws |= 2;
+        }
         if (range && !regs.internal.pipeline.gs_unit_exclusive_configuration &&
             regs.internal.pipeline.use_gs == PipelineRegs::UseGS::No) {
             for (u32 i = 0; i < range->count; ++i) {

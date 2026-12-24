@@ -601,7 +601,9 @@ void Java_org_citra_citra_1emu_NativeLibrary_toggleMonoCursor(JNIEnv*, jclass) {
         Settings::GetWorkingGraphicsAPI() != Settings::GraphicsAPI::Vulkan ||
         Settings::values.layout_option.GetValue() != Settings::LayoutOption::Mono3DS)
         return;
-    const bool enable = !window->GetCursorInfo().visible;
+    if (Mono3DS::displayed != Mono3DS::Panel::Full)
+        return;
+    const bool enable = !Mono3DS::cursor_override.load();
     if (enable)
         InputManager::AnalogHandler()->MoveJoystick(InputManager::N3DS_STICK_C, 0.f, 0.f);
     if (!Mono3DS::active) {

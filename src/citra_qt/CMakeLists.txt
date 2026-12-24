@@ -28,6 +28,7 @@ add_library(citra_qt STATIC EXCLUDE_FROM_ALL
     camera/qt_multimedia_camera.cpp
     camera/qt_multimedia_camera.h
     citra_qt.cpp
+    handheld.cpp
     citra_qt.h
     configuration/config.cpp
     configuration/config.h

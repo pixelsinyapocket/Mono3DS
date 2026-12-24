@@ -47,6 +47,7 @@ public:
     void LoadConfiguration();
 
     /// Save all button configurations to settings file
+    void ShowHandheldPage(bool performance);
     void ApplyConfiguration();
 
     /// Reset the settings for this game

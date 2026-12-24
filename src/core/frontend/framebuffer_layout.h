@@ -44,6 +44,17 @@ struct FramebufferLayout {
     CardboardSettings cardboard;
     bool bottom_overlay = false;
     Mono3DS::Panel mono_panel = Mono3DS::Panel::Full;
+    bool minimap = false;
+
+    // Measured AreaNav title and navigation bars end at row 33 and start
+    // at row 201. The 3DS landscape framebuffer stores its Y axis in U.
+    static constexpr u32 MapStart = 34, MapEnd = 200;
+    static Common::Rectangle<float> MapUV(Common::Rectangle<float> uv) {
+        const float span = uv.top - uv.bottom;
+        uv.top = uv.bottom + span * (MapEnd / 240.f);
+        uv.bottom += span * (MapStart / 240.f);
+        return uv;
+    }
 
     /**
      * Returns the ratio of pixel size of the top screen, compared to the native size of the 3DS

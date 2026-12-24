@@ -261,7 +261,7 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
             break;
         case Settings::LayoutOption::Mono3DS:
             layout = Layout::MonoFrameLayout(width, height, Settings::values.upright_screen.GetValue());
-            if ((!layout.bottom_screen_enabled || layout.mono_panel != framebuffer_layout.mono_panel ||
+            if ((!layout.bottom_screen_enabled || layout.minimap || layout.mono_panel != framebuffer_layout.mono_panel ||
                  layout.bottom_screen != framebuffer_layout.bottom_screen) && framebuffer_layout.bottom_overlay &&
                 framebuffer_layout.bottom_screen_enabled && touch_state) {
                 TouchReleased();
@@ -321,8 +321,12 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
         layout = Layout::GetCardboardSettings(layout);
     }
     layout.render_3d_mode = stereo_option;
-    if (!is_secondary)
+    if (!is_secondary) {
+        Mono3DS::layout_enabled = layout.bottom_overlay;
         Mono3DS::displayed = layout.mono_panel;
+        Mono3DS::touch_available = !layout.minimap && layout.bottom_overlay && layout.bottom_screen_enabled &&
+                                   layout.mono_panel == Mono3DS::Panel::Full;
+    }
     NotifyFramebufferLayoutChanged(layout);
 }
 

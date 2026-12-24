@@ -284,7 +284,12 @@ public:
 
     /// Returns the current cursor state. Override to provide cursor position.
     virtual CursorInfo GetCursorInfo() const {
-        return {};
+        const auto& layout = GetFramebufferLayout();
+        if (!Mono3DS::cursor_visible || layout.minimap || !layout.bottom_overlay ||
+            !layout.bottom_screen_enabled || layout.mono_panel != Mono3DS::Panel::Full)
+            return {};
+        return {true, Mono3DS::pointer_x.load() * (layout.bottom_screen.GetWidth() - 1),
+                Mono3DS::pointer_y.load() * (layout.bottom_screen.GetHeight() - 1)};
     }
 
     Settings::StereoRenderOption get3DMode() const;

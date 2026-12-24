@@ -457,6 +457,7 @@ GMainWindow::GMainWindow(Core::System& system_)
     InitializeDebugWidgets();
     InitializeRecentFileMenuActions();
     InitializeSaveStateMenuActions();
+    InitializeHandheld();
     InitializeHotkeys();
 
     SetDefaultUIGeometry();
@@ -843,6 +844,8 @@ void GMainWindow::InitializeRecentFileMenuActions() {
     action_clear_recent_files->setText(tr("Clear Recent Files"));
     connect(action_clear_recent_files, &QAction::triggered, this, [this] {
         UISettings::values.recent_files.clear();
+        UISettings::values.last_played.clear();
+        continue_action->setEnabled(false);
         UpdateRecentFiles();
     });
     ui->menu_recent_files->addAction(action_clear_recent_files);
@@ -921,6 +924,7 @@ void GMainWindow::InitializeHotkeys() {
         hotkey_registry.SetAction(main_window, action_name, action);
     };
 
+    link_action_shortcut(quick_menu_action, QStringLiteral("Quick Menu"));
     link_action_shortcut(ui->action_Load_File, QStringLiteral("Load File"));
     link_action_shortcut(ui->action_Load_Amiibo, QStringLiteral("Load Amiibo"));
     link_action_shortcut(ui->action_Remove_Amiibo, QStringLiteral("Remove Amiibo"));
@@ -1153,6 +1157,12 @@ bool GApplicationEventFilter::eventFilter(QObject* object, QEvent* event) {
         return true;
     }
 
+    if (QApplication::activeModalWidget() && event->type() == QEvent::Shortcut &&
+        (qobject_cast<QAction*>(object) || qobject_cast<QShortcut*>(object)))
+        return true;
+    if (QApplication::activeModalWidget() &&
+        (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress))
+        return false;
     if (hotkey_registry != nullptr &&
         (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
 
@@ -1808,6 +1818,8 @@ void GMainWindow::BootGame(const QString& filename) {
     loading_screen->show();
 
     emulation_running = true;
+    continue_action->setEnabled(false);
+    quick_menu_action->setEnabled(true);
     if (ui->action_Fullscreen->isChecked()) {
         ShowFullscreen();
     }
@@ -1907,6 +1919,11 @@ void GMainWindow::ShutdownGame() {
     UpdateSaveStates();
 
     emulation_running = false;
+    pending_state_action = nullptr;
+    resume_pending = false;
+    performance_hud->hide();
+    quick_menu_action->setEnabled(false);
+    continue_action->setEnabled(!UISettings::values.last_played.isEmpty());
 
     game_title.clear();
     UpdateWindowTitle();
@@ -2838,7 +2855,7 @@ void GMainWindow::OnResumeGame(bool first_start) {
     graphics_api_button->setEnabled(false);
     qRegisterMetaType<Core::System::ResultStatus>("Core::System::ResultStatus");
     qRegisterMetaType<std::string>("std::string");
-    connect(emu_thread.get(), &EmuThread::ErrorThrown, this, &GMainWindow::OnCoreError);
+    connect(emu_thread.get(), &EmuThread::ErrorThrown, this, &GMainWindow::OnCoreError, Qt::UniqueConnection);
 
     UpdateMenuState();
 
@@ -2905,6 +2922,11 @@ void GMainWindow::OnStopGame() {
 }
 
 void GMainWindow::OnLoadComplete() {
+    if (emulation_running && QFileInfo(game_path).isFile() &&
+        game_path != UISettings::values.last_played) {
+        UISettings::values.last_played = game_path;
+        config->Save();
+    }
     loading_screen->OnLoadComplete();
     UpdateSecondaryWindowVisibility();
 }
@@ -3225,6 +3247,8 @@ void GMainWindow::OnConfigure() {
 #ifdef __unix__
     const bool old_gamemode = Settings::values.enable_gamemode.GetValue();
 #endif
+    if (controls_requested)
+        configureDialog.ShowControls();
     auto result = configureDialog.exec();
     game_list->SetDirectoryWatcherEnabled(true);
     if (result == QDialog::Accepted) {
@@ -3972,6 +3996,18 @@ void GMainWindow::UpdateStatusBar() {
     }
 
     auto results = system.GetAndResetPerfStats();
+    if (UISettings::values.performance_hud && !quick_open && render_window->isVisible() &&
+        QApplication::applicationState() == Qt::ApplicationActive && !QApplication::activeModalWidget()) {
+        performance_hud->setText(tr("%1 FPS   %2%   %3 ms")
+            .arg(results.game_fps, 0, 'f', 1)
+            .arg(results.emulation_speed * 100, 0, 'f', 0)
+            .arg(results.time_vblank_interval * 1000, 0, 'f', 1));
+        performance_hud->adjustSize();
+        performance_hud->move(render_window->mapToGlobal(QPoint(10, 10)));
+        performance_hud->show();
+    } else {
+        performance_hud->hide();
+    }
 
     if (show_artic_label) {
         const bool do_mb = results.artic_transmitted >= (1000.0 * 1000.0);
@@ -4408,6 +4444,7 @@ void GMainWindow::closeEvent(QCloseEvent* event) {
     render_window->close();
     secondary_window->close();
     multiplayer_state->Close();
+    hotkey_registry.buttonMonitor.route_frontend = {};
     InputCommon::Shutdown();
     QWidget::closeEvent(event);
 }
@@ -4643,6 +4680,8 @@ void GMainWindow::OnConfigurePerGame() {
 void GMainWindow::OpenPerGameConfiguration(u64 title_id, const QString& file_name) {
     Settings::SetConfiguringGlobal(false);
     ConfigurePerGame dialog(this, title_id, file_name, gl_renderer, physical_devices, system);
+    if (requested_page != GamePage::Default)
+        dialog.ShowHandheldPage(requested_page == GamePage::Performance);
     const auto result = dialog.exec();
 
     if (result != QDialog::Accepted) {

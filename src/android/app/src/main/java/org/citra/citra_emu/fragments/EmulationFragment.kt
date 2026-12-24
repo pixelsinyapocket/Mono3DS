@@ -91,6 +91,7 @@ class EmulationFragment :
         get() = PreferenceManager.getDefaultSharedPreferences(CitraApplication.appContext)
 
     private lateinit var emulationState: EmulationState
+    private var resumeAfterMenu = false
     private var perfStatsUpdater: Runnable? = null
 
     private val emulationActivity: EmulationActivity
@@ -227,6 +228,14 @@ class EmulationFragment :
             }
 
             override fun onDrawerOpened(drawerView: View) {
+                emulationActivity.releaseMenuInputs()
+                resumeAfterMenu = emulationState.isRunning
+                if (resumeAfterMenu) emulationState.pause()
+                binding.inGameMenu.menu.findItem(R.id.menu_emulation_pause)?.apply {
+                    setTitle(R.string.resume_emulation)
+                    setIcon(R.drawable.ic_play)
+                }
+                binding.inGameMenu.requestFocus()
                 binding.drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
                 binding.surfaceInputOverlay.isClickable = false
                 binding.surfaceInputOverlay.isFocusable = false
@@ -234,6 +243,10 @@ class EmulationFragment :
             }
 
             override fun onDrawerClosed(drawerView: View) {
+                if (resumeAfterMenu && isResumed && emulationState.isPaused) {
+                    emulationState.unpause()
+                }
+                resumeAfterMenu = false
                 binding.drawerLayout.setDrawerLockMode(EmulationMenuSettings.drawerLockMode)
                 binding.surfaceInputOverlay.isClickable = true
                 binding.surfaceInputOverlay.isFocusable = true
@@ -279,23 +292,8 @@ class EmulationFragment :
         binding.inGameMenu.setNavigationItemSelectedListener {
             when (it.itemId) {
                 R.id.menu_emulation_pause -> {
-                    if (emulationState.isPaused) {
-                        emulationState.unpause()
-                        it.title = resources.getString(R.string.pause_emulation)
-                        it.icon = ResourcesCompat.getDrawable(
-                            resources,
-                            R.drawable.ic_pause,
-                            requireContext().theme
-                        )
-                    } else {
-                        emulationState.pause()
-                        it.title = resources.getString(R.string.resume_emulation)
-                        it.icon = ResourcesCompat.getDrawable(
-                            resources,
-                            R.drawable.ic_play,
-                            requireContext().theme
-                        )
-                    }
+                    resumeAfterMenu = true
+                    binding.drawerLayout.close()
                     true
                 }
 
@@ -403,17 +401,14 @@ class EmulationFragment :
                 }
 
                 R.id.menu_exit -> {
-                    emulationState.pause()
+                    if (emulationState.isRunning) emulationState.pause()
                     MaterialAlertDialogBuilder(requireContext())
                         .setTitle(R.string.emulation_close_game)
                         .setMessage(R.string.emulation_close_game_message)
                         .setPositiveButton(android.R.string.ok) { _: DialogInterface?, _: Int ->
                             EmulationLifecycleUtil.closeGame()
                         }
-                        .setNegativeButton(android.R.string.cancel) { _: DialogInterface?, _: Int ->
-                            emulationState.unpause()
-                        }
-                        .setOnCancelListener { emulationState.unpause() }
+                        .setNegativeButton(android.R.string.cancel, null)
                         .show()
                     true
                 }
@@ -488,6 +483,10 @@ class EmulationFragment :
                 repeatOnLifecycle(Lifecycle.State.CREATED) {
                     emulationViewModel.emulationStarted.collectLatest { started ->
                         if (started) {
+                            preferences.edit()
+                                .putLong(game.keyLastPlayedTime, System.currentTimeMillis())
+                                .putString("monoLastPlayed", game.path)
+                                .apply()
                             ViewUtils.hideView(binding.loadingIndicator)
                             ViewUtils.showView(binding.surfaceInputOverlay)
                             binding.inGameMenu.menu.findItem(R.id.menu_emulation_savestates)
@@ -508,7 +507,7 @@ class EmulationFragment :
         setInsets()
     }
 
-    fun isDrawerOpen(): Boolean = binding.drawerLayout.isOpen
+    fun isDrawerOpen(): Boolean = _binding?.drawerLayout?.isDrawerVisible(binding.inGameMenu) == true
 
     private fun togglePause() {
         if (emulationState.isPaused) {
@@ -522,6 +521,7 @@ class EmulationFragment :
         super.onResume()
         if (!::emulationState.isInitialized) return
         if (NativeLibrary.isRunning()) {
+            if (isDrawerOpen()) return
             emulationState.unpause()
 
             // If the overlay is enabled, we need to update the position if changed
@@ -647,22 +647,14 @@ class EmulationFragment :
                 }
 
                 add(text).setEnabled(enableClick).setOnMenuItemClickListener {
-                    if (isSaving) {
-                        NativeLibrary.saveState(slot)
-                        Toast.makeText(
-                            context,
-                            getString(R.string.saving),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    } else {
-                        NativeLibrary.loadState(slot)
-                        binding.drawerLayout.close()
-                        Toast.makeText(
-                            context,
-                            getString(R.string.loading),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
+                    MaterialAlertDialogBuilder(requireContext())
+                        .setMessage(if (isSaving) R.string.mono_confirm_state_save else R.string.mono_confirm_state_load)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                            if (isSaving) NativeLibrary.saveState(slot) else NativeLibrary.loadState(slot)
+                            binding.drawerLayout.close()
+                        }
+                        .show()
                     true
                 }
             }

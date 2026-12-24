@@ -1349,6 +1349,102 @@ class SettingsFragmentPresenter(
                 )
             )
             add(
+                SingleChoiceSetting(
+                    editingSettings, IntSetting.MONO_MODE,
+                    R.string.mono_mode, R.string.mono_mode_help,
+                    R.array.mono_mode_items, R.array.mono_mode_values,
+                    IntSetting.MONO_MODE.key, IntSetting.MONO_MODE.defaultValue
+                )
+            )
+            add(
+                SingleChoiceSetting(
+                    editingSettings, IntSetting.MONO_POSITION,
+                    R.string.mono_position, R.string.mono_position_help,
+                    R.array.mono_position_items, R.array.mono_position_values,
+                    IntSetting.MONO_POSITION.key, IntSetting.MONO_POSITION.defaultValue
+                )
+            )
+            add(
+                SliderSetting(
+                    editingSettings, IntSetting.MONO_OPACITY,
+                    R.string.mono_opacity, R.string.mono_opacity_help,
+                    20, 100, "%",
+                    IntSetting.MONO_OPACITY.key, IntSetting.MONO_OPACITY.defaultValue.toFloat()
+                )
+            )
+            add(
+                SliderSetting(
+                    editingSettings, IntSetting.MONO_MENU_SCALE,
+                    R.string.mono_menu_scale, R.string.mono_menu_scale_help,
+                    70, 130, "%",
+                    IntSetting.MONO_MENU_SCALE.key, IntSetting.MONO_MENU_SCALE.defaultValue.toFloat()
+                )
+            )
+            add(
+                SingleChoiceSetting(
+                    editingSettings, IntSetting.MONO_PEEK,
+                    R.string.mono_peek, R.string.mono_peek_help,
+                    R.array.mono_peek_items, R.array.mono_peek_values,
+                    IntSetting.MONO_PEEK.key, IntSetting.MONO_PEEK.defaultValue
+                )
+            )
+            add(
+                SingleChoiceSetting(
+                    editingSettings, IntSetting.MONO_CURSOR,
+                    R.string.mono_cursor_mode, R.string.mono_cursor_help,
+                    R.array.mono_cursor_items, R.array.mono_cursor_values,
+                    IntSetting.MONO_CURSOR.key, IntSetting.MONO_CURSOR.defaultValue
+                )
+            )
+            add(
+                SingleChoiceSetting(
+                    editingSettings, IntSetting.MONO_PRESS,
+                    R.string.mono_press, R.string.mono_press_help,
+                    R.array.mono_press_items, R.array.mono_press_values,
+                    IntSetting.MONO_PRESS.key, IntSetting.MONO_PRESS.defaultValue
+                )
+            )
+            add(
+                SingleChoiceSetting(
+                    editingSettings, IntSetting.MONO_MAP_ENABLED,
+                    R.string.mono_map_enabled, R.string.mono_map_enabled_help,
+                    R.array.mono_map_enabled_items, R.array.mono_map_enabled_values,
+                    IntSetting.MONO_MAP_ENABLED.key, IntSetting.MONO_MAP_ENABLED.defaultValue
+                )
+            )
+            add(
+                SingleChoiceSetting(
+                    editingSettings, IntSetting.MONO_MAP_CORNER,
+                    R.string.mono_map_corner, R.string.mono_map_corner_help,
+                    R.array.mono_map_corner_items, R.array.mono_map_corner_values,
+                    IntSetting.MONO_MAP_CORNER.key, IntSetting.MONO_MAP_CORNER.defaultValue
+                )
+            )
+            add(
+                SliderSetting(
+                    editingSettings, IntSetting.MONO_MAP_SIZE,
+                    R.string.mono_map_size, R.string.mono_map_size_help,
+                    18, 42, "%",
+                    IntSetting.MONO_MAP_SIZE.key, IntSetting.MONO_MAP_SIZE.defaultValue.toFloat()
+                )
+            )
+            add(
+                SliderSetting(
+                    editingSettings, IntSetting.MONO_MAP_OPACITY,
+                    R.string.mono_map_opacity, R.string.mono_map_opacity_help,
+                    30, 100, "%",
+                    IntSetting.MONO_MAP_OPACITY.key, IntSetting.MONO_MAP_OPACITY.defaultValue.toFloat()
+                )
+            )
+            add(
+                SingleChoiceSetting(
+                    editingSettings, IntSetting.MONO_MOVE_DETAILS,
+                    R.string.mono_move_details, R.string.mono_move_details_help,
+                    R.array.mono_move_details_items, R.array.mono_move_details_values,
+                    IntSetting.MONO_MOVE_DETAILS.key, IntSetting.MONO_MOVE_DETAILS.defaultValue
+                )
+            )
+            add(
                 SliderSetting(
                     editingSettings,
                     IntSetting.MONO_OVERLAY_PERCENT,

@@ -43,6 +43,7 @@ public:
                              bool enable_web_config = true);
     ~ConfigureDialog() override;
 
+    void ShowControls();
     void ApplyConfiguration();
 
 private slots:

@@ -126,6 +126,11 @@ void ConfigureDialog::ApplyConfiguration() {
 
 Q_DECLARE_METATYPE(QList<QWidget*>);
 
+void ConfigureDialog::ShowControls() {
+    ui->selectorList->setCurrentRow(ui->selectorList->count() - 1);
+    ui->tabWidget->setCurrentWidget(input_tab.get());
+}
+
 void ConfigureDialog::PopulateSelectionList() {
     ui->selectorList->clear();
 

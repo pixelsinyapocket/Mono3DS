@@ -17,6 +17,13 @@ inline constexpr Move metadata[] = {
 #include "core/frontend/mono_moves.inc"
 };
 static_assert(std::size(metadata) == last_move + 1);
+struct BaseStats {
+    u8 power, accuracy;
+};
+inline constexpr BaseStats base_stats[] = {
+#include "core/frontend/mono_move_stats.inc"
+};
+static_assert(std::size(base_stats) == std::size(metadata));
 
 struct Glyph {
     int code, advance, x, y, width, height;
@@ -30,6 +37,7 @@ struct MenuKey {
     bool pressed{};
     std::array<u32, 4> records{};
     int rows{};
+    bool details{};
     bool operator==(const MenuKey&) const = default;
 };
 
@@ -46,6 +54,7 @@ public:
     bool Update(Panel kind) {
         const int selected = focus.load();
         MenuKey next{kind, selected, pressed_slot.load() == selected, {}};
+        next.details = kind == Panel::Moves && move_details.load();
         if (kind == Panel::Pause)
             next.rows = pause_rows.load();
         if (kind == Panel::Moves)
@@ -55,7 +64,8 @@ public:
             return false;
         key = next;
         width = kind == Panel::Pause ? 416 : 640;
-        height = kind == Panel::Pause ? PauseHeight(key.rows) : 216;
+        height = kind == Panel::Pause ? PauseHeight(key.rows)
+                                     : key.details ? DetailHeight : GridHeight;
         pixels.assign(width * height, 0);
         Round(0, 0, width, height, 22, 0x525c65, 0x434c56);
         Round(3, 3, width - 6, height - 6, 19, 0xf9fbfc, 0xc4cbd0);
@@ -75,6 +85,24 @@ public:
                 Action(i, x, y);
             else
                 Slot(i, x, y);
+        }
+        if (key.details && selected >= 0 && selected < 4) {
+            const auto id = key.records[selected] & 0xffff;
+            if (id && id < std::size(base_stats)) {
+                const auto [power, accuracy] = base_stats[id];
+                constexpr u32 ink = 0x35414a;
+                Text(font22, "BASE", 89, 238, 62, ink);
+                Text(font22, "POWER", 164, 238, 86, ink);
+                Text(font22, "ACCURACY", 398, 238, 142, ink);
+                if (power)
+                    Text(font28, std::to_string(power), 247, 240, 65, ink);
+                else
+                    Round(237, 229, 20, 3, 1, ink, ink);
+                if (accuracy)
+                    Text(font28, std::to_string(accuracy) + "/100", 536, 240, 135, ink);
+                else
+                    Round(526, 229, 20, 3, 1, ink, ink);
+            }
         }
         return true;
     }

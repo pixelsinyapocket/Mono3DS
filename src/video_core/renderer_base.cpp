@@ -3,6 +3,7 @@
 // Refer to the LICENSE.txt file included.
 
 #include "common/settings.h"
+#include "common/mono_settings.h"
 #include "core/core.h"
 #include "core/frontend/emu_window.h"
 #include "core/frontend/mono_profile.h"
@@ -58,9 +59,28 @@ void RendererBase::UpdateCurrentFramebufferLayout(bool is_portrait_mode) {
 void RendererBase::PreparePresentation(const Pica::PicaCore& pica) {
     using Mono3DS::Screens;
     const auto& view = render_window.GetFramebufferLayout();
+    if (Mono3DS::watch_area_nav) {
+        // The guest draws at 30 Hz. Allow intervening VBlanks, but never carry
+        // a map across a scene change or show another navigation page as a map.
+        if (Mono3DS::area_nav_draws.exchange(0) == 3)
+            map_frames = 4;
+        else if (map_frames)
+            --map_frames;
+        const bool show = map_frames != 0 && !Mono3DS::detector.battle;
+        if (show != Mono3DS::map_visible.load()) {
+            Mono3DS::map_visible = show;
+            Mono3DS::layout_dirty = true;
+        }
+    }
+    if (Mono3DS::layout_dirty.exchange(false) && view.bottom_overlay) {
+        UpdateCurrentFramebufferLayout(false);
+        Core::PerfStats::game_frames_updated = true;
+    }
+    if (Mono3DS::cursor_dirty.exchange(false))
+        Core::PerfStats::game_frames_updated = true;
     if (Mono3DS::active) {
         // Android can create the initial framebuffer before the loader verifies the profile.
-        if (Mono3DS::refresh && view.bottom_overlay && view.bottom_screen_enabled &&
+        if (Mono3DS::refresh && view.bottom_overlay && view.bottom_screen_enabled && !Mono3DS::peek_held &&
             !Settings::values.mono_overlay) {
             UpdateCurrentFramebufferLayout(false);
         }
@@ -128,7 +148,7 @@ void RendererBase::PreparePresentation(const Pica::PicaCore& pica) {
     }
     lcd.blackout = false;
     // Do not relocate the active touch rectangle in the middle of a drag.
-    if (next == current || (view.bottom_screen_enabled && render_window.IsTouchHeld())) {
+    if (next == current || (view.bottom_screen_enabled && (render_window.IsTouchHeld() || Mono3DS::dragging))) {
         return;
     }
     if (next == Screens::Dual || next == Screens::Overlay) {
@@ -136,7 +156,7 @@ void RendererBase::PreparePresentation(const Pica::PicaCore& pica) {
     }
     const auto previous = Mono3DS::CurrentScreens();
     Mono3DS::detected = next;
-    if (previous != Mono3DS::CurrentScreens()) {
+    if (!Mono3DS::peek_held && previous != Mono3DS::CurrentScreens()) {
         UpdateCurrentFramebufferLayout(false);
         Core::PerfStats::game_frames_updated = true;
     }
@@ -162,6 +182,15 @@ void RendererBase::EndFrame() {
         const bool changed = Mono3DS::detector.Tick(read, regular_sample);
         if (changed || Mono3DS::refresh) {
             const auto scene = Mono3DS::detector.current;
+            const bool watch = scene == Mono3DS::State::Field &&
+                               Mono3DS::detector.profile &&
+                               Mono3DS::detector.profile->ui == Mono3DS::Interface::Hoenn &&
+                               Mono3DS::Value(Mono3DS::MapEnabled) && !Mono3DS::Value(Mono3DS::Mode);
+            if (Mono3DS::watch_area_nav.exchange(watch) != watch) {
+                Mono3DS::area_nav_draws = 0;
+                Mono3DS::map_visible = false;
+                map_frames = 0;
+            }
             const auto kind = scene == Mono3DS::State::NativeMenu ? Mono3DS::Panel::Pause
                             : scene == Mono3DS::State::BattleActions ? Mono3DS::Panel::Actions
                             : scene == Mono3DS::State::Moves ? Mono3DS::Panel::Moves
@@ -172,7 +201,7 @@ void RendererBase::EndFrame() {
             const auto& view = render_window.GetFramebufferLayout();
             Mono3DS::panel = kind;
             Settings::values.mono_overlay = visible;
-            if (Mono3DS::refresh || view.bottom_screen_enabled != visible ||
+            if (Mono3DS::refresh || view.minimap || view.bottom_screen_enabled != visible ||
                 (visible && (view.mono_panel != kind || mode_changed))) {
                 UpdateCurrentFramebufferLayout(false);
             }

@@ -9,6 +9,7 @@
 #include <boost/serialization/shared_ptr.hpp>
 #include <boost/serialization/unique_ptr.hpp>
 #include "common/archives.h"
+#include "common/mono_settings.h"
 #include "common/logging/log.h"
 #include "core/3ds.h"
 #include "core/core.h"
@@ -115,6 +116,69 @@ DirectionState GetStickDirectionState(s16 circle_pad_x, s16 circle_pad_y) {
     return state;
 }
 
+// Use the existing 234 Hz HID update. Only read the right stick while it
+// belongs to a visible original touch surface. Guest coordinates are normalised
+// independently of the host viewport, including during a held drag.
+bool Module::Pointer::Route(u32& keys, Input::ButtonDevice* peek, Input::AnalogDevice* stick) {
+    using namespace Mono3DS;
+    const bool enabled = layout_enabled.load();
+    if (!enabled && !peek_held && !cursor_active && !captured)
+        return false;
+    const bool available = enabled && displayed == Panel::Full &&
+                           (!active || preset_mode != Screens::Auto || panel == Panel::Full);
+    constexpr u32 shortcuts[] = {0, 0, 4, 512, 256, 2048}; // off, L3, Select, L, R, Y
+    constexpr u32 clicks[] = {256, 512, 1, 2048, 4};
+    const int binding = Value(Peek);
+    const u32 shortcut = shortcuts[binding];
+    const u32 raw = keys;
+    const bool held = available && (binding == 1 ? peek && peek->GetStatus() : (raw & shortcut) != 0);
+    if (held != peek_held.load()) {
+        peek_held = held;
+        layout_dirty = true;
+    }
+    captured &= raw;
+    if (held)
+        captured |= shortcut;
+    const int mode = Value(Cursor);
+    const bool routed = available && touch_available && !cursor_override &&
+                        (mode == 2 || (mode == 1 && held));
+    if (routed != cursor_active.load()) {
+        cursor_active = routed;
+        idle = 0;
+    }
+    bool down = false;
+    if (routed) {
+        const auto [x, y] = stick->GetStatus();
+        const u32 chosen = clicks[Value(Press)];
+        const u32 click = chosen != shortcut ? chosen : (chosen == 256 ? 512 : 256);
+        if ((raw & click) && !(previous & click))
+            captured |= click;
+        down = (captured & click) != 0;
+        if (x * x + y * y > 0.04f) {
+            pointer_x = std::clamp(pointer_x.load() + x * (1.6f / 319), 0.f, 1.f);
+            pointer_y = std::clamp(pointer_y.load() - y * (1.6f / 239), 0.f, 1.f);
+            cursor_dirty = true;
+            idle = 351;
+        } else if (down) {
+            idle = 351;
+        } else if (idle) {
+            --idle;
+        }
+    }
+    previous = raw;
+    keys &= ~captured;
+    if (dragging != down) {
+        dragging = down;
+        cursor_dirty = true;
+    }
+    const bool visible = routed && idle;
+    if (cursor_visible != visible) {
+        cursor_visible = visible;
+        cursor_dirty = true;
+    }
+    return down;
+}
+
 void Module::LoadInputDevices() {
     LOG_DEBUG(Frontend, "Loading input devices");
     std::transform(Settings::values.current_input_profile.buttons.begin() +
@@ -122,6 +186,14 @@ void Module::LoadInputDevices() {
                    Settings::values.current_input_profile.buttons.begin() +
                        Settings::NativeButton::BUTTON_HID_END,
                    buttons.begin(), Input::CreateDevice<Input::ButtonDevice>);
+#ifdef _WIN32
+    peek_button = Input::CreateDevice<Input::ButtonDevice>("engine:keyboard,code:-1,mono_peek:1");
+#elif defined(__ANDROID__)
+    // Dedicated frontend input, independent of emulated 3DS controls.
+    peek_button = Input::CreateDevice<Input::ButtonDevice>("engine:gamepad,code:10013");
+#endif
+    cursor_stick = Input::CreateDevice<Input::AnalogDevice>(
+        Settings::values.current_input_profile.analogs[Settings::NativeAnalog::CStick]);
     circle_pad = Input::CreateDevice<Input::AnalogDevice>(
         Settings::values.current_input_profile.analogs[Settings::NativeAnalog::CirclePad]);
     motion_device = Input::CreateDevice<Input::MotionDevice>(
@@ -220,6 +292,7 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
 
         const InputOverride input = GetInputOverride();
         state.hex |= input.buttons;
+        const bool cursor_touch = pointer.Route(state.hex, peek_button.get(), cursor_stick.get());
 
         // Get current circle pad position and update circle pad direction
         float circle_pad_x_f, circle_pad_y_f;
@@ -309,6 +382,11 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
         }
         touch_entry.x = static_cast<u16>(x * Core::kScreenBottomWidth);
         touch_entry.y = static_cast<u16>(y * Core::kScreenBottomHeight);
+        if (!pressed && cursor_touch) {
+            pressed = true;
+            touch_entry.x = static_cast<u16>(Mono3DS::pointer_x.load() * (Core::kScreenBottomWidth - 1));
+            touch_entry.y = static_cast<u16>(Mono3DS::pointer_y.load() * (Core::kScreenBottomHeight - 1));
+        }
         if (!pressed && menu_touch) {
             pressed = true;
             touch_entry.x = navigation.point.x;

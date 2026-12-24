@@ -51,9 +51,10 @@ void EmuWindow_Android::OnTouchMoved(int x, int y) {
 
 Frontend::EmuWindow::CursorInfo EmuWindow_Android::GetCursorInfo() const {
     if (!cursor_enabled.load())
-        return {};
+        return Frontend::EmuWindow::GetCursorInfo();
     const auto& layout = GetFramebufferLayout();
-    if (!layout.bottom_overlay || !layout.bottom_screen_enabled)
+    if (layout.minimap || !layout.bottom_overlay || !layout.bottom_screen_enabled ||
+        layout.mono_panel != Mono3DS::Panel::Full)
         return {};
     const auto& rect = layout.bottom_screen;
     return {true, cursor_x.load() * (rect.GetWidth() - 1),
@@ -84,6 +85,8 @@ bool EmuWindow_Android::CursorButton(int button, bool pressed) {
     }
     if (captured)
         return true;
+    if (!cursor_enabled)
+        return false;
     const auto cursor = GetCursorInfo();
     if (!cursor.visible)
         return false;
@@ -99,7 +102,7 @@ bool EmuWindow_Android::CursorButton(int button, bool pressed) {
 }
 
 bool EmuWindow_Android::CursorStick(float x, float y) {
-    if (!GetCursorInfo().visible)
+    if (!cursor_enabled || !GetCursorInfo().visible)
         return false;
     stick_x = std::abs(x) > 0.18f ? x : 0.f;
     stick_y = std::abs(y) > 0.18f ? y : 0.f;

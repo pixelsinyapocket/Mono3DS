@@ -133,6 +133,7 @@ private:
         u32 cooldown = 0;
         bool blackout = false;
     } lcd;
+    unsigned map_frames{};
     u64 limited_game_frames = 0; /// Guest frame count at the last LimitFramesAheadOfGpu call
 };
 

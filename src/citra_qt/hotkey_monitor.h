@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <QString>
@@ -18,6 +19,7 @@ public:
     void addButton(const QString& name, Hotkey* hk);
     void removeButton(const QString& name);
     void start(const int msec);
+    std::function<bool()> route_frontend;
 
 private:
     void checkAllButtons();

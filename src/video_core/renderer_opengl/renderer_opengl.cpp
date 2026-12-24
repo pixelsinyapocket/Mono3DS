@@ -540,8 +540,9 @@ void RendererOpenGL::ConfigureFramebufferTexture(TextureInfo& texture,
  * rotation.
  */
 void RendererOpenGL::DrawSingleScreen(const ScreenInfo& screen_info, float x, float y, float w,
-                                      float h, Layout::DisplayOrientation orientation) {
-    const auto& texcoords = screen_info.display_texcoords;
+                                      float h, Layout::DisplayOrientation orientation, bool minimap) {
+    const auto texcoords = minimap ? Layout::FramebufferLayout::MapUV(screen_info.display_texcoords)
+                                   : screen_info.display_texcoords;
 
     std::array<ScreenRectVertex, 4> vertices;
     switch (orientation) {
@@ -743,6 +744,30 @@ void RendererOpenGL::DrawScreens(const Layout::FramebufferLayout& layout, bool f
         }
     }
     ResetSecondLayerOpacity();
+    if (layout.bottom_overlay && layout.bottom_screen_enabled) {
+        const auto cursor = render_window.GetCursorInfo();
+        if (!cursor.visible)
+            return;
+        // Two clipped clears draw a high-contrast pointer without a texture.
+        const auto saved = state.scissor;
+        const int x = static_cast<int>(bottom_screen.left + cursor.projected_x);
+        const int y = static_cast<int>(bottom_screen.top + cursor.projected_y);
+        const int radius = std::max(3, static_cast<int>(bottom_screen.GetHeight() / 60));
+        for (int pass = 0; pass < 2; ++pass) {
+            const int r = pass ? radius / 2 : radius;
+            const int l = std::max(x - r, static_cast<int>(bottom_screen.left));
+            const int t = std::max(y - r, static_cast<int>(bottom_screen.top));
+            const int b = std::min(y + r + 1, static_cast<int>(bottom_screen.bottom));
+            const int right = std::min(x + r + 1, static_cast<int>(bottom_screen.right));
+            state.scissor = {true, l, flipped ? t : static_cast<int>(layout.height) - b,
+                             right - l, b - t};
+            state.Apply();
+            const GLfloat color[] = {float(pass), float(pass), float(pass), 1.f};
+            glClearBufferfv(GL_COLOR, 0, color);
+        }
+        state.scissor = saved;
+        state.Apply();
+    }
 }
 
 void RendererOpenGL::ApplySecondLayerOpacity(float opacity) {
@@ -863,7 +888,7 @@ void RendererOpenGL::DrawBottomScreen(const Layout::FramebufferLayout& layout,
             return;
         }
         DrawSingleScreen(screen_infos[2], bottom_screen_left, bottom_screen_top,
-                         bottom_screen_width, bottom_screen_height, orientation);
+                         bottom_screen_width, bottom_screen_height, orientation, layout.minimap);
         break;
     }
     case Settings::StereoRenderOption::SideBySide: // Bottom screen is identical on both sides

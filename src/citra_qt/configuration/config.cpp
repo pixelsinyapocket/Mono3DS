@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "common/mono_settings.h"
 #include <algorithm>
 #include <array>
 #include <QDir>
@@ -89,6 +90,7 @@ const std::vector<UISettings::Shortcut> QtConfig::default_hotkeys{ {
      {QStringLiteral("Multiplayer Leave Room"),               QStringLiteral("Main Window"), {QStringLiteral("Ctrl+L"), QStringLiteral(""), Qt::ApplicationShortcut}},
      {QStringLiteral("Multiplayer Show Current Room"),        QStringLiteral("Main Window"), {QStringLiteral("Ctrl+R"), QStringLiteral(""), Qt::ApplicationShortcut}},
      {QStringLiteral("Quick Load"),               QStringLiteral("Main Window"), {QStringLiteral(""),       QStringLiteral(""), Qt::ApplicationShortcut}},
+     {QStringLiteral("Quick Menu"),               QStringLiteral("Main Window"), {QStringLiteral("F12"), QStringLiteral("engine:sdl,api:controller,maptype:all,button:8,name:Right Stick"), Qt::ApplicationShortcut}},
      {QStringLiteral("Quick Save"),               QStringLiteral("Main Window"), {QStringLiteral(""),       QStringLiteral(""), Qt::ApplicationShortcut}},
      {QStringLiteral("Remove Amiibo"),            QStringLiteral("Main Window"), {QStringLiteral("F3"),     QStringLiteral(""), Qt::ApplicationShortcut}},
      {QStringLiteral("Restart Emulation"),        QStringLiteral("Main Window"), {QStringLiteral("F6"),     QStringLiteral(""), Qt::ApplicationShortcut}},
@@ -578,6 +580,8 @@ void QtConfig::ReadLayoutValues() {
     ReadGlobalSetting(Settings::values.swap_screen);
     ReadGlobalSetting(Settings::values.upright_screen);
     ReadGlobalSetting(Settings::values.large_screen_proportion);
+    for (auto& option : Mono3DS::options)
+        ReadGlobalSetting(option);
     ReadGlobalSetting(Settings::values.screen_gap);
     ReadGlobalSetting(Settings::values.small_screen_position);
     ReadGlobalSetting(Settings::values.layouts_to_cycle);
@@ -722,6 +726,8 @@ void QtConfig::ReadPathValues() {
         }
         UISettings::values.last_artic_base_addr =
             ReadSetting(Settings::QKeys::last_artic_base_addr, QString{}).toString();
+        UISettings::values.last_played = ReadSetting(QStringLiteral("monoLastPlayed")).toString();
+        UISettings::values.performance_hud = ReadSetting(QStringLiteral("monoHud"), false).toBool();
         UISettings::values.recent_files = ReadSetting(Settings::QKeys::recentFiles).toStringList();
         UISettings::values.language = ReadSetting(Settings::QKeys::language, QString{}).toString();
 
@@ -1189,6 +1195,8 @@ void QtConfig::SaveLayoutValues() {
     WriteGlobalSetting(Settings::values.swap_screen);
     WriteGlobalSetting(Settings::values.upright_screen);
     WriteGlobalSetting(Settings::values.large_screen_proportion);
+    for (auto& option : Mono3DS::options)
+        WriteGlobalSetting(option);
     WriteGlobalSetting(Settings::values.screen_gap);
     WriteGlobalSetting(Settings::values.small_screen_position);
     WriteGlobalSetting(Settings::values.layouts_to_cycle);
@@ -1298,6 +1306,8 @@ void QtConfig::SavePathValues() {
         qt_config->endArray();
         WriteSetting(Settings::QKeys::last_artic_base_addr, UISettings::values.last_artic_base_addr,
                      QString{});
+        WriteSetting(QStringLiteral("monoLastPlayed"), UISettings::values.last_played);
+        WriteSetting(QStringLiteral("monoHud"), UISettings::values.performance_hud, false);
         WriteSetting(Settings::QKeys::recentFiles, UISettings::values.recent_files);
         WriteSetting(Settings::QKeys::language, UISettings::values.language, QString{});
         WriteBasicSetting(UISettings::values.inserted_cartridge);

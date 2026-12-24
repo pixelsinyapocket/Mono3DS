@@ -2,6 +2,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
+#include "core/frontend/mono_panel.h"
 #include <boost/serialization/base_object.hpp>
 #include <boost/serialization/shared_ptr.hpp>
 #include "common/archives.h"
@@ -93,8 +94,9 @@ void IR_RST::UpdateCallback(std::uintptr_t user_data, s64 cycles_late) {
         state.zr.Assign(zr_button->GetStatus());
 
         // Get current c-stick position and update c-stick direction
-        float c_stick_x_f, c_stick_y_f;
-        std::tie(c_stick_x_f, c_stick_y_f) = c_stick->GetStatus();
+        float c_stick_x_f{}, c_stick_y_f{};
+        if (!Mono3DS::cursor_active)
+            std::tie(c_stick_x_f, c_stick_y_f) = c_stick->GetStatus();
         constexpr int MAX_CSTICK_RADIUS = 0x9C; // Max value for a c-stick radius
         c_stick_x = static_cast<s16>(c_stick_x_f * MAX_CSTICK_RADIUS);
         c_stick_y = static_cast<s16>(c_stick_y_f * MAX_CSTICK_RADIUS);

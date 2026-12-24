@@ -7,6 +7,9 @@
 #include <QShortcut>
 #include <QTimer>
 #include <QWidget>
+#include <algorithm>
+#include "common/mono_settings.h"
+#include "common/param_package.h"
 #include "core/frontend/input.h"
 #include "hotkey_monitor.h"
 #include "hotkeys.h"
@@ -40,6 +43,8 @@ void ControllerHotkeyMonitor::removeButton(const QString& name) {
 }
 
 void ControllerHotkeyMonitor::checkAllButtons() {
+    // Still track edges while a modal owns input, so held keys cannot fire on return.
+    const bool exclusive = route_frontend && route_frontend();
     // Controller Hotkeys
     for (auto& [name, it] : *m_buttons) {
         bool trigger = false;
@@ -61,7 +66,24 @@ void ControllerHotkeyMonitor::checkAllButtons() {
             released = !currentStatus && it.lastStatus;
             it.lastStatus = currentStatus;
         }
-        if (trigger) {
+        if (trigger && !exclusive) {
+            // Never steal a single SDL button already mapped to the guest.
+            // Check bindings only on an activation edge, including profile changes.
+            if (name == QStringLiteral("Quick Menu") && !it.hk->button_device2) {
+                const Common::ParamPackage key(it.hk->controller_keyseq.toStdString());
+                if (key.Get("engine", "") == "sdl" && key.Has("button")) {
+                    const auto& buttons = Settings::values.current_input_profile.buttons;
+                    const auto used = std::any_of(buttons.begin(), buttons.end(), [&](const auto& binding) {
+                        if (binding.empty())
+                            return false;
+                        const Common::ParamPackage mapped(binding);
+                        return mapped.Get("engine", "") == "sdl" &&
+                               mapped.Get("button", -1) == key.Get("button", -2);
+                    });
+                    if (used || (key.Get("button", -1) == 7 && Mono3DS::Value(Mono3DS::Peek) == 1))
+                        continue;
+                }
+            }
             if (it.hk->action) {
                 it.hk->action->trigger();
             }

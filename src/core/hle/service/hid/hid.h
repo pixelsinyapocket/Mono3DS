@@ -408,6 +408,13 @@ private:
     std::atomic<bool> is_device_reload_pending{true};
     std::array<std::unique_ptr<Input::ButtonDevice>, Settings::NativeButton::NUM_BUTTONS_HID>
         buttons;
+    struct Pointer {
+        unsigned idle{};
+        u32 previous{}, captured{};
+        bool Route(u32& keys, Input::ButtonDevice* peek, Input::AnalogDevice* stick);
+    } pointer;
+    std::unique_ptr<Input::ButtonDevice> peek_button;
+    std::unique_ptr<Input::AnalogDevice> cursor_stick;
     std::unique_ptr<Input::AnalogDevice> circle_pad;
     std::unique_ptr<Input::MotionDevice> motion_device;
     std::unique_ptr<Input::TouchDevice> controller_touch_device;

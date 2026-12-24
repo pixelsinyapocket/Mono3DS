@@ -402,6 +402,8 @@ class EmulationActivity : AppCompatActivity() {
     // Gets button presses
     @Suppress("DEPRECATION")
     @SuppressLint("GestureBackNavigation")
+    fun releaseMenuInputs() = gamepadEventHandler.reset()
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // TODO: Move this check into native code - prevents crash if input pressed before starting emulation
         if (!NativeLibrary.isRunning()) {

@@ -2,6 +2,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
+#include "core/frontend/mono_panel.h"
 #include <fmt/ranges.h>
 #include "common/alignment.h"
 #include "common/settings.h"
@@ -260,8 +261,9 @@ void ExtraHID::SendHIDStatus() {
         response.buttons.r_not_held.Assign(1);
         response.unknown = 0;
     } else {
-        float x, y;
-        std::tie(x, y) = c_stick->GetStatus();
+        float x{}, y{};
+        if (!Mono3DS::cursor_active)
+            std::tie(x, y) = c_stick->GetStatus();
 
         response.c_stick.header.Assign(static_cast<u8>(ResponseID::PollHID));
         response.c_stick.c_stick_x.Assign(static_cast<u32>(C_STICK_CENTER + C_STICK_RADIUS * x));

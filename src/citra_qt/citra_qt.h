@@ -350,7 +350,22 @@ private slots:
 
 private:
     Q_INVOKABLE void OnMoviePlaybackCompleted();
+    void InitializeHandheld();
+    bool RouteController();
+    void ContinuePlaying();
+    void ShowQuickMenu();
     void UpdateStatusBar();
+    QAction* pending_state_action{};
+    QAction* quick_menu_action{};
+    QAction* continue_action{};
+    QLabel* performance_hud{};
+    QLabel* library_prompt{};
+    bool quick_open{}, resume_pending{}, controls_requested{};
+    u32 last_ui_keys{};
+    int repeat_ticks{};
+    int prompt_type{-1};
+    enum class GamePage { Default, Layout, Performance };
+    GamePage requested_page{};
     void UpdateBootHomeMenuState();
     void LoadTranslation();
     void UpdateWindowTitle();

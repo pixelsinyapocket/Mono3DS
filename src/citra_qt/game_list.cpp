@@ -28,6 +28,7 @@
 #include <QThreadPool>
 #include <QToolButton>
 #include <QTreeView>
+#include <QCoreApplication>
 #include <fmt/format.h>
 #include "citra_qt/citra_qt.h"
 #include "citra_qt/compatibility_list.h"
@@ -425,7 +426,7 @@ GameList::GameList(PlayTime::PlayTimeManager& play_time_manager_, GMainWindow* p
     tree_view->setSortingEnabled(true);
     tree_view->setEditTriggers(QHeaderView::NoEditTriggers);
     tree_view->setContextMenuPolicy(Qt::CustomContextMenu);
-    tree_view->setStyleSheet(QStringLiteral("QTreeView{ border: none; }"));
+    tree_view->setStyleSheet(QStringLiteral("QTreeView{ border: none; } QTreeView::item:selected { background: #2368aa; color: white; }"));
     tree_view->setItemDelegateForColumn(0, new CartridgeIconDelegate(tree_view));
     tree_view->header()->setContextMenuPolicy(Qt::CustomContextMenu);
     UpdateColumnVisibility();
@@ -493,6 +494,26 @@ void GameList::AddDirEntry(GameListDir* entry_items) {
 
 void GameList::AddEntry(const QList<QStandardItem*>& entry_items, GameListDir* parent) {
     parent->appendRow(entry_items);
+}
+
+void GameList::Navigate(int key) {
+    tree_view->setFocusFromKeyboard();
+    const auto idx = tree_view->currentIndex();
+    if (!idx.isValid())
+        return;
+    if (key == Qt::Key_X) {
+        const auto row = idx.siblingAtColumn(0);
+        if (row.data(GameListItem::TypeRole).value<GameListItemType>() == GameListItemType::Game)
+            emit OpenPerGameGeneralRequested(row.data(GameListItemPath::FullPathRole).toString());
+    } else if (key == Qt::Key_Return) {
+        if (tree_view->model()->hasChildren(idx))
+            tree_view->setExpanded(idx, !tree_view->isExpanded(idx));
+        else
+            ValidateEntry(idx);
+    } else {
+        QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(tree_view, &event);
+    }
 }
 
 void GameList::ValidateEntry(const QModelIndex& item) {

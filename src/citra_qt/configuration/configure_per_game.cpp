@@ -6,8 +6,14 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
+#include "common/mono_settings.h"
 #include <utility>
 #include <vector>
+#include <QComboBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QSpinBox>
+#include <QScrollArea>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QString>
@@ -60,6 +66,62 @@ ConfigurePerGame::ConfigurePerGame(QWidget* parent, u64 title_id_, const QString
     ui->tabWidget->addTab(debug_tab.get(), tr("Debug"));
     ui->tabWidget->addTab(cheat_tab.get(), tr("Cheats"));
 
+    auto* mono = new QWidget(this);
+    auto* form = new QFormLayout(mono);
+    auto* hint = new QLabel(tr("Select the Mono3DS layout to use these settings. "
+                               "A mapped peek button is reserved for peek. Use a different touch button. "
+                               "Automatic L3 uses the default Xbox controller bindings."), mono);
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    const auto choice = [&](Mono3DS::Option id, const QString& label, const QStringList& items) {
+        auto* box = new QComboBox(mono);
+        box->setObjectName(QString::fromStdString(Mono3DS::options[id].GetLabel()));
+        box->addItems(items);
+        box->setCurrentIndex(Mono3DS::Value(id));
+        form->addRow(label, box);
+        return box;
+    };
+    const auto percent = [&](Mono3DS::Option id, const QString& label, int low, int high) {
+        auto* box = new QSpinBox(mono);
+        box->setObjectName(QString::fromStdString(Mono3DS::options[id].GetLabel()));
+        box->setRange(low, high);
+        box->setSuffix(QStringLiteral("%"));
+        box->setValue(Mono3DS::Value(id));
+        form->addRow(label, box);
+    };
+    choice(Mono3DS::Mode, tr("Presentation"), {tr("Automatic"), tr("Primary only"), tr("Overlay"), tr("Original dual screen")});
+    choice(Mono3DS::Position, tr("Overlay position"), {tr("Adaptive"), tr("Top left"), tr("Top right"), tr("Bottom left"), tr("Bottom right"), tr("Centre")});
+    percent(Mono3DS::Size, tr("Overlay height"), 40, 100);
+    percent(Mono3DS::Opacity, tr("Overlay opacity"), 20, 100);
+    percent(Mono3DS::Scale, tr("Native menu scale"), 70, 130);
+    auto* peek = choice(Mono3DS::Peek, tr("Hold to peek"), {tr("Off"), tr("Automatic L3"), tr("Select"), tr("L"), tr("R"), tr("Y")});
+    choice(Mono3DS::Cursor, tr("Right stick cursor"), {tr("Off"), tr("While peeking"), tr("When touch screen is visible")});
+    auto* press = choice(Mono3DS::Press, tr("Touch / drag"), {tr("R"), tr("L"), tr("A"), tr("Y"), tr("Select")});
+    choice(Mono3DS::MapEnabled, tr("AreaNav minimap"), {tr("Off"), tr("When detected")});
+    choice(Mono3DS::MapCorner, tr("Minimap corner"), {tr("Top left"), tr("Top right"), tr("Bottom left"), tr("Bottom right")});
+    percent(Mono3DS::MapSize, tr("Minimap width"), 18, 42);
+    percent(Mono3DS::MapOpacity, tr("Minimap opacity"), 30, 100);
+    choice(Mono3DS::Details, tr("Move details"), {tr("Off"), tr("Base power and accuracy")});
+    const auto avoid_conflict = [peek, press] {
+        const int conflict[] = {-1, -1, 4, 1, 0, 3};
+        if (press->currentIndex() == conflict[peek->currentIndex()])
+            press->setCurrentIndex(press->currentIndex() == 0 ? 1 : 0);
+    };
+    connect(peek, &QComboBox::currentIndexChanged, mono, avoid_conflict);
+    connect(press, &QComboBox::currentIndexChanged, mono, avoid_conflict);
+    avoid_conflict();
+    if (is_powered_on)
+        hint->setText(tr("Changes take effect on resume. Use the Layout tab for the original screen layouts."));
+    auto* scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(mono);
+    ui->tabWidget->addTab(scroll, tr("Mono3DS"));
+
+    if (is_powered_on) {
+        auto* note = new QLabel(tr("Restart required for disabled graphics settings, including the graphics API, GPU and asynchronous shaders."), this);
+        note->setWordWrap(true);
+        ui->verticalLayout_3->insertWidget(0, note);
+    }
     setFocusPolicy(Qt::ClickFocus);
     setWindowTitle(tr("Properties"));
 
@@ -107,6 +169,13 @@ void ConfigurePerGame::HandleAcceptedEvent() {
     accept();
 }
 
+void ConfigurePerGame::ShowHandheldPage(bool performance) {
+    if (performance)
+        ui->tabWidget->setCurrentWidget(enhancements_tab.get());
+    else
+        ui->tabWidget->setCurrentIndex(ui->tabWidget->count() - 1);
+}
+
 void ConfigurePerGame::ApplyConfiguration() {
     general_tab->ApplyConfiguration();
     system_tab->ApplyConfiguration();
@@ -116,9 +185,17 @@ void ConfigurePerGame::ApplyConfiguration() {
     audio_tab->ApplyConfiguration();
     debug_tab->ApplyConfiguration();
 
+    {
+        for (auto& option : Mono3DS::options) {
+            const auto name = QString::fromStdString(option.GetLabel());
+            auto* combo = findChild<QComboBox*>(name);
+            const int value = combo ? combo->currentIndex() : findChild<QSpinBox*>(name)->value();
+            option.SetGlobal(false);
+            option.SetValue(value);
+        }
+    }
     system.ApplySettings();
     Settings::LogSettings();
-
     game_config->Save();
 }
 

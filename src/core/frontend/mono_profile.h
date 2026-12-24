@@ -80,6 +80,8 @@ constexpr bool ShowTouch(State state) {
 
 // This image has no usable NCSD CVer or title version. Identify its loaded text
 // rather than assigning a region or inheriting another cartridge's version.
+enum class Interface { Kalos, Hoenn };
+
 struct Profile {
     u64 title;
     u32 text_size;
@@ -87,18 +89,19 @@ struct Profile {
     std::array<u32, 5> addresses;
     u32 cursor;
     u32 max_move;
+    Interface ui;
 };
 
 inline constexpr Profile pokemon_y{0x0004000000055E00ULL,
                                    0x43bedc,
                                    0x44aaed65f8bc70c9ULL,
                                    {0x623900, 0x623700, 0x623ae4, 0x623b04, 0x5d111c},
-                                   0x623890, 617};
+                                   0x623890, 617, Interface::Kalos};
 inline constexpr Profile alpha_sapphire{0x000400000011C500ULL,
                                         0x4795fc,
                                         0x0f6e39f8e8aa1b4fULL,
                                         {0x66f5f0, 0x66f3f0, 0x66f7d4, 0x66f7f4, 0x617434},
-                                        0x66f580, 621};
+                                        0x66f580, 621, Interface::Hoenn};
 
 constexpr const Profile* FindProfile(u64 title) {
     for (auto* candidate : {&pokemon_y, &alpha_sapphire})
@@ -285,19 +288,19 @@ struct Detector {
         const auto valid = [](u32 address) {
             return !(address & 3) && address >= 0x08000000 && address < 0x08dfff00;
         };
-        const bool sapphire = profile == &alpha_sapphire;
-        const auto owner = read(sapphire ? 0x08000768 : 0x824cadc).value_or(0);
-        if (!valid(owner) || (sapphire && owner < 0x08000160))
+        const bool hoenn = profile->ui == Interface::Hoenn;
+        const auto owner = read(hoenn ? 0x08000768 : 0x824cadc).value_or(0);
+        if (!valid(owner) || (hoenn && owner < 0x08000160))
             return false;
-        const auto list = read(sapphire ? owner - 0x120 : owner + 0x6c).value_or(0);
+        const auto list = read(hoenn ? owner - 0x120 : owner + 0x6c).value_or(0);
         if (!valid(list) || read(list + 16).value_or(0) != 6)
             return false;
-        if (sapphire && (read(owner - 0x160) != owner || read(list) != owner))
+        if (hoenn && (read(owner - 0x160) != owner || read(list) != owner))
             return false;
         const auto cursor = read(list + 20).value_or(~0u);
-        const unsigned rows = sapphire ? 5 : 6;
+        const unsigned rows = hoenn ? 5 : 6;
         return (cursor & 255) < rows && ((cursor >> 8) & 255) < rows && (cursor >> 16) == 0x300 &&
-               read(list + 24).value_or(0) == (sapphire ? 0xffffffdfu : ~0u);
+               read(list + 24).value_or(0) == (hoenn ? 0xffffffdfu : ~0u);
     }
 
     // Sample every third VBlank. A manual toggle lasts until
@@ -315,8 +318,8 @@ struct Detector {
             }
             words[i] = *value;
         }
-        const bool sapphire = profile == &alpha_sapphire;
-        State next = sapphire ? ClassifySapphire(words) : ClassifyY(words);
+        const bool hoenn = profile->ui == Interface::Hoenn;
+        State next = hoenn ? ClassifySapphire(words) : ClassifyY(words);
         if (next == State::Menu && KnownCommands(read))
             next = State::NativeMenu;
         const u32 context = BattleContext(read);
@@ -430,10 +433,16 @@ inline Detector detector;
 inline Navigation navigation;
 
 inline void ClearPresentation() {
-    pause_rows = detector.profile == &alpha_sapphire ? 5 : 6;
+    pause_rows = detector.profile && detector.profile->ui == Interface::Hoenn ? 5 : 6;
     detected = Screens::Dual;
     manual = Screens::Auto;
+    preset_mode = Screens::Auto;
     cursor_override = false;
+    peek_held = cursor_active = cursor_visible = dragging = false;
+    pointer_x = pointer_y = .5f;
+    map_visible = watch_area_nav = false;
+    area_nav_draws = 0;
+    layout_dirty = true;
     original = Original::Overlay;
     panel = Panel::Full;
     displayed = Panel::Full;

@@ -69,6 +69,7 @@ public:
 
     explicit GameList(PlayTime::PlayTimeManager& play_time_manager_, GMainWindow* parent = nullptr);
     ~GameList() override;
+    void Navigate(int key);
 
     QString GetLastFilterResultItem() const;
     void ClearFilter();

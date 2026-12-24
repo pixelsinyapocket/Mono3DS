@@ -27,6 +27,8 @@ class GamepadEventHandler(
     var hotkeyIsPressed = false
         private set
     private val currentlyPressedButtons = mutableSetOf<Int>()
+    // Matches the dedicated Android peek device in HID. Never bind a guest button to it.
+    private val peekButton = 10013
 
     /** Store which axes (outAxis, outDir) are being activated by key binds */
     private val heldKeyAxes = HashSet<Pair<Int, Int>>()
@@ -40,6 +42,16 @@ class GamepadEventHandler(
         val descriptor = event.device.descriptor
         val axes = InputMappingManager.getOutAxesForKey(key)
         val buttons = InputMappingManager.getOutButtonsForKey(key)
+        if (buttons.isEmpty() && axes.isEmpty()) {
+            when (key) {
+                KeyEvent.KEYCODE_BUTTON_THUMBL ->
+                    return handleOutButtonsPress(listOf(peekButton), descriptor)
+                KeyEvent.KEYCODE_BUTTON_THUMBR ->
+                    if (InputMappingManager.getMappingForButton(Hotkey.QUICK_MENU.button)?.empty != false) {
+                        return handleHotkey(Hotkey.QUICK_MENU.button)
+                    }
+            }
+        }
         var handled = handleOutButtonsPress(buttons, descriptor)
         updateAxisStateForKeyPress(axes, true)
         handled = sendAxisState(descriptor, axes) || handled
@@ -86,6 +98,9 @@ class GamepadEventHandler(
         val descriptor = event.device.descriptor
         val buttons = InputMappingManager.getOutButtonsForKey(key)
         val axes = InputMappingManager.getOutAxesForKey(key)
+        if (key == KeyEvent.KEYCODE_BUTTON_THUMBL && peekButton in currentlyPressedButtons) {
+            return handleOutButtonsRelease(listOf(peekButton), descriptor)
+        }
         var handled = handleOutButtonsRelease(buttons, descriptor)
         updateAxisStateForKeyPress(axes, false)
         handled = sendAxisState(descriptor, axes) || handled
@@ -150,6 +165,9 @@ class GamepadEventHandler(
     fun handleHotkey(bindedButton: Int): Boolean {
         Log.debug("Handling hotkey button press: " + bindedButton)
         when (bindedButton) {
+            Hotkey.QUICK_MENU.button ->
+                (context as? androidx.activity.ComponentActivity)?.onBackPressedDispatcher?.onBackPressed()
+
             Hotkey.MONO_CURSOR.button -> NativeLibrary.toggleMonoCursor()
 
             Hotkey.SWAP_SCREEN.button -> screenAdjustmentUtil.swapScreen()

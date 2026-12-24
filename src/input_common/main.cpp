@@ -84,6 +84,12 @@ public:
         Common::ParamPackage binding;
         const auto serialized = params.Serialize();
         if constexpr (std::is_same_v<Device, Input::ButtonDevice>) {
+            if (params.Get("mono_peek", 0)) {
+                source.Set("button", SDL_CONTROLLER_BUTTON_LEFTSTICK);
+                source.Set("maptype", "all");
+                return std::make_unique<KeyboardOrPad<Device>>(
+                    std::move(key), Input::CreateDevice<Device>(source.Serialize()));
+            }
             const auto& buttons = defaults.buttons;
             auto it = std::find(buttons.begin(), buttons.end(), serialized);
             if (it == buttons.end() || it - buttons.begin() > Settings::NativeButton::ZR) {

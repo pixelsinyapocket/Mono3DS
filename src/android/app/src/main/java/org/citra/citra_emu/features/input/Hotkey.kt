@@ -5,6 +5,7 @@
 package org.citra.citra_emu.features.input
 
 enum class Hotkey(val button: Int) {
+    QUICK_MENU(10012),
     MONO_CURSOR(10011),
     SWAP_SCREEN(10001),
     CYCLE_LAYOUT(10002),

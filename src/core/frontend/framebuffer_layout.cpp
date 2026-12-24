@@ -6,6 +6,7 @@
 
 #include "common/assert.h"
 #include "common/settings.h"
+#include "common/mono_settings.h"
 #include "core/3ds.h"
 #include "core/frontend/framebuffer_layout.h"
 #include "core/frontend/mono_profile.h"
@@ -26,7 +27,7 @@ u32 FramebufferLayout::GetScalingRatio() const {
 }
 
 bool FramebufferLayout::IsWithinTouchscreen(unsigned framebuffer_x, unsigned framebuffer_y) const {
-    if (!bottom_screen_enabled) {
+    if (!bottom_screen_enabled || minimap) {
         return false;
     }
 
@@ -132,8 +133,21 @@ FramebufferLayout MonoFrameLayout(u32 width, u32 height, bool upright) {
 
     layout.bottom_overlay = true;
     auto original = Mono3DS::original.load();
-    if (!Mono3DS::active) {
-        const auto mode = Mono3DS::CurrentScreens();
+    using Mono3DS::Screens;
+    constexpr Screens presets[] = {Screens::Auto, Screens::Top, Screens::Overlay, Screens::Dual};
+    const int preset = Mono3DS::Value(Mono3DS::Mode);
+    Mono3DS::preset_mode = presets[preset];
+    const auto override_mode = Mono3DS::manual.load();
+    const bool peek = Mono3DS::peek_held.load();
+    const bool profiled = Mono3DS::active && !peek && !preset && override_mode == Screens::Auto;
+    if (!profiled) {
+        const auto base = Mono3DS::CurrentScreens();
+        if (peek && base == Screens::Dual && (!Mono3DS::active || preset)) {
+            // A peek from a stacked layout must not enlarge the game.
+            layout.top_screen = DefaultFrameLayout(width, height,
+                Settings::values.swap_screen.GetValue(), false).top_screen;
+        }
+        const auto mode = peek ? Screens::Overlay : base;
         if (mode == Mono3DS::Screens::Dual || upright ||
             Settings::values.render_3d.GetValue() != Settings::StereoRenderOption::Off) {
             auto both = DefaultFrameLayout(upright ? height : width, upright ? width : height,
@@ -144,12 +158,27 @@ FramebufferLayout MonoFrameLayout(u32 width, u32 height, bool upright) {
         }
         layout.bottom_screen_enabled = mode != Mono3DS::Screens::Top;
         original = mode == Mono3DS::Screens::Bottom ? Mono3DS::Original::Primary
-                                                   : Mono3DS::Original::BattleOverlay;
+                                                   : Mono3DS::Original::Overlay;
+    }
+    if (profiled && Mono3DS::map_visible && !layout.bottom_screen_enabled && !upright &&
+        Settings::values.render_3d.GetValue() == Settings::StereoRenderOption::Off) {
+        const int corner = Mono3DS::Value(Mono3DS::MapCorner);
+        const u32 w = top.GetWidth() * Mono3DS::Value(Mono3DS::MapSize) / 100;
+        const u32 h = w * (FramebufferLayout::MapEnd - FramebufferLayout::MapStart) / 320;
+        const u32 margin = top.GetHeight() / 64;
+        const u32 x = corner & 1 ? width - margin - w : margin;
+        const u32 y = corner & 2 ? height - margin - h : margin;
+        layout.minimap = true;
+        layout.bottom_screen_enabled = true;
+        layout.bottom_screen = {x, y, x + w, y + h};
+        layout.bottom_opacity = Mono3DS::Value(Mono3DS::MapOpacity) / 100.f;
+        return layout;
     }
     if (layout.bottom_screen_enabled && !upright &&
         layout.render_3d_mode == Settings::StereoRenderOption::Off) {
         const auto& image = layout.top_screen;
-        layout.mono_panel = Mono3DS::panel.load();
+        layout.mono_panel = profiled ? Mono3DS::panel.load() : Mono3DS::Panel::Full;
+        const u32 scale = Mono3DS::Value(Mono3DS::Scale);
         if (layout.mono_panel == Mono3DS::Panel::Full && original == Mono3DS::Original::Primary) {
             const auto lower = MaxRectangle<u32>({0,0,width,height}, BOT_SCREEN_ASPECT_RATIO);
             layout.bottom_screen = lower.TranslateX((width-lower.GetWidth())/2)
@@ -172,31 +201,48 @@ FramebufferLayout MonoFrameLayout(u32 width, u32 height, bool upright) {
             const u32 bottom = height - image.GetHeight() / 48;
             layout.bottom_screen = {right - w, bottom - h, right, bottom};
         } else if (layout.mono_panel == Mono3DS::Panel::Pause) {
-            const u32 w = image.GetWidth() * 13 / 40;
+            const u32 w = std::min(image.GetWidth() * 13 * scale / 4000,
+                                   height * 416 / Mono3DS::PauseHeight(Mono3DS::pause_rows.load()));
             const u32 h = w * Mono3DS::PauseHeight(Mono3DS::pause_rows.load()) / 416;
             const u32 right = image.right - image.GetWidth() / 60;
             const u32 y = (height - h) / 2;
             layout.bottom_screen = {right-w,y,right,y+h};
         } else if (layout.mono_panel != Mono3DS::Panel::Full) {
             // Two equal columns and rows. The main screen never moves.
-            const u32 w = image.GetWidth() / 4;
-            const u32 h = w * 27 / 80;
+            const u32 w = image.GetWidth() * scale / 400;
+            const bool details = layout.mono_panel == Mono3DS::Panel::Moves &&
+                                 Mono3DS::Value(Mono3DS::Details);
+            Mono3DS::move_details = details;
+            const u32 h = w * (details ? Mono3DS::DetailHeight : Mono3DS::GridHeight) / 640;
             const u32 right = image.right - image.GetWidth() / 60;
             const u32 bottom = height - image.GetHeight() / 48;
             layout.bottom_screen = {right - 2 * w, bottom - 2 * h, right, bottom};
         } else {
-            // Keep every control reachable on unfamiliar and full-menu screens.
-            const auto lower = MaxRectangle<u32>({0, 0, image.GetWidth(), image.GetHeight() * Mono3DS::overlay_percent.load() / 100},
+            // Use a free margin when the requested size fits. Otherwise align
+            // to the outside of the viewport to minimise overlap with gameplay.
+            const u32 limit = image.GetHeight() * Mono3DS::Value(Mono3DS::Size) / 100;
+            const auto lower = MaxRectangle<u32>({0, 0, image.GetWidth(), limit},
                                                   BOT_SCREEN_ASPECT_RATIO);
-            // Composition and touch normalization share this rectangle.
-            if (original == Mono3DS::Original::Centered) {
-                layout.bottom_screen = lower.TranslateX((width - lower.GetWidth()) / 2)
-                                           .TranslateY((height - lower.GetHeight()) / 2);
-            } else {
-                layout.bottom_screen = lower.TranslateX(image.right - lower.GetWidth())
-                                           .TranslateY(image.bottom - lower.GetHeight());
+            const u32 dx = width - lower.GetWidth(), dy = height - lower.GetHeight();
+            const int pos = original == Mono3DS::Original::Centered ? 5
+                                                                   : Mono3DS::Value(Mono3DS::Position);
+            u32 x = (pos == 1 || pos == 3) ? 0 : dx;
+            u32 y = (pos == 1 || pos == 2) ? 0 : dy;
+            if (pos == 5) {
+                x = dx / 2;
+                y = dy / 2;
+            } else if (!pos && width - image.right >= lower.GetWidth()) {
+                x = image.right + (dx - image.right) / 2;
+                y = dy / 2;
+            } else if (!pos && height - image.bottom >= lower.GetHeight()) {
+                x = dx / 2;
+                y = image.bottom + (dy - image.bottom) / 2;
             }
+            layout.bottom_screen = lower.TranslateX(x).TranslateY(y);
         }
+        if (layout.mono_panel == Mono3DS::Panel::Full && layout.top_screen_enabled &&
+            original != Mono3DS::Original::Both)
+            layout.bottom_opacity = Mono3DS::Value(Mono3DS::Opacity) / 100.f;
         return layout;
     }
     // Keep a valid touch rectangle even while hidden. Anchor it inside the game image.

@@ -561,7 +561,7 @@
     <string name="emulation_portrait_layout_top_full">Default</string>
     <string name="emulation_secondary_display_opposite">Opposite Screen</string>
     <string name="mono_overlay_size">Mono3DS touch screen size</string>
-    <string name="mono_overlay_size_description">Original Pokémon Y touch screen height relative to the gameplay image.</string>
+    <string name="mono_overlay_size_description">Original touch screen height relative to the gameplay image.</string>
     <string name="mono_cursor">Mono3DS touch cursor (Vulkan)</string>
     <string name="emulation_screen_layout_mono">Mono3DS (Experimental)</string>
     <string name="emulation_screen_layout_custom">Custom Layout</string>

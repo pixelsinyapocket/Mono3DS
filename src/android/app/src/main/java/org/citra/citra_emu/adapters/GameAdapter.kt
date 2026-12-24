@@ -92,6 +92,21 @@ class GameAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): GameViewHolder {
         // Create a new view.
         val binding = CardGameBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        binding.cardGame.setOnKeyListener { card, code, event ->
+            if (code == android.view.KeyEvent.KEYCODE_BUTTON_Y) {
+                if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    val last = preferences.getString("monoLastPlayed", null)
+                    currentList.firstOrNull { it.path == last }?.let { launchGame(card, it) }
+                        ?: Toast.makeText(card.context, R.string.mono_no_continue, Toast.LENGTH_SHORT).show()
+                }
+                return@setOnKeyListener true
+            }
+            if (code != android.view.KeyEvent.KEYCODE_BUTTON_X) return@setOnKeyListener false
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                card.performLongClick()
+            }
+            true
+        }
         binding.cardGame.setOnClickListener(this)
         binding.cardGame.setOnLongClickListener(this)
 
@@ -111,25 +126,19 @@ class GameAdapter(
      * @param view The card representing the game the user wants to play.
      */
     override fun onClick(view: View) {
+        launchGame(view, (view.tag as GameViewHolder).game)
+    }
+
+    private fun launchGame(view: View, game: Game) {
         // Double-click prevention, using threshold of 1000 ms
         if (SystemClock.elapsedRealtime() - lastClickTime < 1000) {
             return
         }
         lastClickTime = SystemClock.elapsedRealtime()
 
-        val holder = view.tag as GameViewHolder
-        gameExists(holder)
+        if (!gameExists(game)) return
 
-        val preferences =
-            PreferenceManager.getDefaultSharedPreferences(CitraApplication.appContext)
-        preferences.edit()
-            .putLong(
-                holder.game.keyLastPlayedTime,
-                System.currentTimeMillis()
-            )
-            .apply()
-
-        val action = HomeNavigationDirections.actionGlobalEmulationActivity(holder.game)
+        val action = HomeNavigationDirections.actionGlobalEmulationActivity(game)
         view.findNavController().navigate(action)
     }
 
@@ -141,7 +150,7 @@ class GameAdapter(
     override fun onLongClick(view: View): Boolean {
         val context = view.context
         val holder = view.tag as GameViewHolder
-        gameExists(holder)
+        if (!gameExists(holder.game)) return true
 
         if (!holder.game.valid) {
             MaterialAlertDialogBuilder(context)
@@ -156,11 +165,11 @@ class GameAdapter(
     }
 
     // Triggers a library refresh if the user clicks on stale data
-    private fun gameExists(holder: GameViewHolder): Boolean {
-        if (holder.game.isInstalled) {
+    private fun gameExists(game: Game): Boolean {
+        if (game.isInstalled) {
             return true
         }
-        val path = holder.game.path
+        val path = game.path
         val pathUri = path.toUri()
         var gameExists: Boolean
         if (BuildUtil.isGooglePlayBuild || FileUtil.isNativePath(path)) {
@@ -218,7 +227,12 @@ class GameAdapter(
             } else {
                 game.title
             }
-            binding.textCompany.text = game.company
+            if (game.path == preferences.getString("monoLastPlayed", null)) {
+                binding.textCompany.visibility = View.VISIBLE
+                binding.textCompany.setText(R.string.mono_continue)
+            } else {
+                binding.textCompany.text = game.company
+            }
             binding.textGameRegion.text = translateRegions(game.regions)
             binding.imageCartridge.visibility =
                 if (preferences.getString("insertedCartridge", "") != game.path) {

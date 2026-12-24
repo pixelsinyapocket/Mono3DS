@@ -13,27 +13,40 @@ inline std::atomic<Panel> displayed{Panel::Full};
 inline std::atomic_int focus{0};
 inline std::atomic_int pressed_slot{-1};
 inline std::atomic_bool menu_input{};
-inline std::atomic_uint overlay_percent{80};
+// HID publishes only changes. Presentation is rebuilt on the render thread.
+inline std::atomic_bool layout_enabled{}, touch_available{}, peek_held{}, layout_dirty{};
+inline std::atomic_bool cursor_active{}, cursor_visible{}, dragging{};
+inline std::atomic<float> pointer_x{.5f}, pointer_y{.5f};
+
+inline std::atomic_bool cursor_dirty{};
+inline std::atomic_bool map_visible{}, watch_area_nav{};
+inline std::atomic_uint area_nav_draws{};
+inline std::atomic_bool move_details{};
+inline constexpr int GridHeight = 216;
+inline constexpr int DetailHeight = 256;
 
 // Only verified profiles own native controls. Other titles use original LCD images.
 inline std::atomic_bool active{};
 enum class Screens : u8 { Auto, Top, Overlay, Bottom, Dual };
 inline std::atomic<Screens> detected{Screens::Dual};
 inline std::atomic<Screens> manual{Screens::Auto};
+inline std::atomic<Screens> preset_mode{Screens::Auto};
 inline std::atomic_bool cursor_override{};
 
 inline Screens CurrentScreens() {
     const auto choice = manual.load();
-    const auto mode = choice == Screens::Auto ? detected.load() : choice;
+    const auto preset = preset_mode.load();
+    const auto mode = choice != Screens::Auto ? choice
+                    : preset != Screens::Auto ? preset : detected.load();
     return cursor_override && mode == Screens::Top ? Screens::Overlay : mode;
 }
 
 // Unprofiled games cycle the original LCDs. Native menus first reveal their original controls.
 inline bool ToggleOriginal(bool visible) {
-    if (!active) {
+    if (!active || preset_mode != Screens::Auto) {
         switch (manual.load()) {
         case Screens::Auto:
-            manual = detected == Screens::Overlay ? Screens::Dual : Screens::Overlay;
+            manual = CurrentScreens() == Screens::Overlay ? Screens::Dual : Screens::Overlay;
             break;
         case Screens::Overlay:
             manual = Screens::Dual;
@@ -85,6 +98,11 @@ constexpr Point Target(Panel kind, int index) {
 }
 
 inline bool MapTouch(Panel kind, float& x, float& y) {
+    if (kind == Panel::Moves && move_details) {
+        y *= static_cast<float>(DetailHeight) / GridHeight;
+        if (y >= 1.f)
+            return false; // The information strip is not a move button.
+    }
     const int index = kind == Panel::Pause ? static_cast<int>(y * pause_rows.load())
                                           : (y >= .5f) * 2 + (x >= .5f);
     if (!Enabled(kind, index))

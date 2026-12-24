@@ -75,7 +75,7 @@ private:
     void DrawTopScreen(const Layout::FramebufferLayout& layout,
                        const Common::Rectangle<u32>& top_screen);
     void DrawSingleScreen(const ScreenInfo& screen_info, float x, float y, float w, float h,
-                          Layout::DisplayOrientation orientation);
+                          Layout::DisplayOrientation orientation, bool minimap = false);
     void DrawSingleScreenStereo(const ScreenInfo& screen_info_l, const ScreenInfo& screen_info_r,
                                 float x, float y, float w, float h,
                                 Layout::DisplayOrientation orientation);
