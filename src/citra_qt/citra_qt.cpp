@@ -5048,7 +5048,7 @@ int LaunchQtFrontend(int argc, char* argv[]) {
 
     QApplication app(argc, argv);
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Mono3DS"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("v0.4.1-preview"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("v0.4.2-preview"));
 
     // Required when using .qrc resources from within a static library.
     // See https://doc.qt.io/qt-5/resources.html#using-resources-in-a-library

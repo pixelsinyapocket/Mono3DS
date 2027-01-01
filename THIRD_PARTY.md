@@ -1,6 +1,6 @@
 # Credits and corresponding source
 
-Mono3DS v0.4.1-preview is maintained by **Pixels inya pocket**. This independent distribution modifies Azahar 2127.1.1 for single-screen layouts, game-state recognition, menu rendering, input, Android storage recovery and handheld presentation. The original copyright notices and licence headers remain with the code.
+Mono3DS v0.4.2-preview is maintained by **Pixels inya pocket**. This independent distribution modifies Azahar 2127.1.1 for single-screen layouts, game-state recognition, menu rendering, input, Android storage recovery and handheld presentation. The original copyright notices and licence headers remain with the code.
 
 ## Source
 

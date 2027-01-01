@@ -1,14 +1,12 @@
 # Mono3DS
 
-**One screen. No routine manual switching.**
+Mono3DS is an independent, open-source Nintendo DS and 3DS emulator for Android and Windows by [Pixels inya pocket](https://www.youtube.com/channel/UCplJuNEomItigpReYohKoiQ). Designed for single-screen handheld gaming, it offers automatic screen management and enhanced native menus for supported games. It builds on Azahar and melonDS DS. It is unaffiliated with their maintainers, Nintendo, Game Freak or The Pokémon Company.
 
-Mono3DS is an independent, open-source Nintendo DS and Nintendo 3DS emulator for handhelds and PCs by [Pixels inya pocket](https://www.youtube.com/channel/UCplJuNEomItigpReYohKoiQ). It builds on Azahar and melonDS DS. It is unaffiliated with their maintainers, Nintendo, Game Freak or The Pokémon Company.
+## Public preview · v0.4.2-preview
 
-## Public preview · v0.4.1-preview
+**[Download Windows x64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.2-preview/Mono3DS-v0.4.2-preview-Windows-x64.zip)** · **[Download Android ARM64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.2-preview/Mono3DS-v0.4.2-preview-Android-arm64.apk)**
 
-**[Download Windows x64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.1-preview/Mono3DS-v0.4.1-preview-Windows-x64.zip)** · **[Download Android ARM64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.1-preview/Mono3DS-v0.4.1-preview-Android-arm64.apk)**
-
-[Checksums](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.1-preview/SHA256SUMS.txt) · [Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.4.1-preview) · [Bug reports](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Game compatibility](https://github.com/pixelsinyapocket/Mono3DS/issues/new?template=game_compatibility.yml) · [Discussions](https://github.com/pixelsinyapocket/Mono3DS/discussions) · [Build from source](#build-from-source)
+[Checksums](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.2-preview/SHA256SUMS.txt) · [Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.4.2-preview) · [Bug reports](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Game compatibility](https://github.com/pixelsinyapocket/Mono3DS/issues/new?template=game_compatibility.yml) · [Discussions](https://github.com/pixelsinyapocket/Mono3DS/discussions) · [Build from source](#build-from-source)
 
 This preview is for testing. Back up your saves before updating. Some scenes still need both screens or manual recovery. Use the [Mono3DS releases page](https://github.com/pixelsinyapocket/Mono3DS/releases) for updates. Automatic update checks are disabled.
 
@@ -29,6 +27,8 @@ Automatic presentation keeps the active screen prominent. For recognised interac
 
 ## Controls
 
+- **Android phones** show virtual controls in Auto mode when no compatible controller is detected. To force them on, press Back and choose **Virtual Controller** (under **Overlay Options** for 3DS), then **Always Show**. In DS games, tap **Screen** to switch screens and **Menu** to pause.
+
 - **L3** toggles the original touch interface. Configurable hold mode is available for 3DS. **R3** opens the emulator menu.
 - Use the right stick for the virtual cursor when available. Press or hold **RB** for 3DS touch or drag, or **RT** for DS. Existing mappings can take priority.
 - On Windows, use **Tab** to reveal the DS touchscreen and **Esc** for DS options. Use **F12** for the 3DS quick menu. Android Back opens in-game options.
@@ -45,10 +45,10 @@ For 3DS single-screen play, select **Mono3DS (Experimental)** with stereo off. D
 
 ## Build from source
 
-The v0.4.1-preview tag contains the Android build source. The unchanged [Windows build source](https://github.com/pixelsinyapocket/Mono3DS/tree/21ccbedb0fd30baa7141decb427786374914de15) predates the Android library and documentation changes. Use Git with recursive submodules. GitHub’s automatic source ZIP omits the dependency checkouts. Use a short path without spaces on Windows.
+The v0.4.2-preview tag contains the source for both platforms. Use Git with recursive submodules. GitHub’s automatic source ZIP omits the dependency checkouts. Use a short path without spaces on Windows.
 
 ~~~sh
-git clone --branch v0.4.1-preview --recurse-submodules https://github.com/pixelsinyapocket/Mono3DS.git
+git clone --branch v0.4.2-preview --recurse-submodules https://github.com/pixelsinyapocket/Mono3DS.git
 cd Mono3DS
 ~~~
 
