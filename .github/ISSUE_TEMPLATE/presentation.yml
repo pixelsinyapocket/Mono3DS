@@ -1,0 +1,59 @@
+name: Native menus and screen presentation
+description: Report missing controls, obscured information or the wrong active screen.
+title: "[Native menus and screen presentation] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports are public. Omit personal details, paths, games, firmware, keys, saves, dumps and raw logs.
+        For security concerns, read [SECURITY.md](https://github.com/pixelsinyapocket/Mono3DS/blob/main/SECURITY.md) first.
+  - type: input
+    id: version
+    attributes:
+      label: Mono3DS version
+      placeholder: v0.4.0-preview
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows x64
+        - Android ARM64
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device model and operating system version
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game, system, region and revision
+      description: Include the language if relevant. Leave blank for app-wide issues.
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Graphics backend
+      options:
+        - Vulkan
+        - OpenGL or OpenGL ES
+        - Software
+        - Unknown or not applicable
+  - type: textarea
+    id: steps
+    attributes:
+      label: Gameplay context and steps
+      description: Which interface was visible before and after the change? What did the screen toggle reveal?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behaviour
+      description: For a successful test, say what worked and what you did not try.
+    validations:
+      required: true

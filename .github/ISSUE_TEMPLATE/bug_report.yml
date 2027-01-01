@@ -1,22 +1,17 @@
-name: Bug report
-description: Report a reproducible problem in Mono3DS to Pixels inya pocket.
-title: "[Bug] "
+name: General bug
+description: Report an unexpected error, crash or other fault.
+title: "[General bug] "
 body:
   - type: markdown
     attributes:
-      value: Please omit games, keys, firmware, saves and private data. Redact paths and account names from any short log excerpt.
-  - type: dropdown
-    id: area
+      value: |
+        Reports are public. Omit personal details, paths, games, firmware, keys, saves, dumps and raw logs.
+        For security concerns, read [SECURITY.md](https://github.com/pixelsinyapocket/Mono3DS/blob/main/SECURITY.md) first.
+  - type: input
+    id: version
     attributes:
-      label: What went wrong?
-      options:
-        - Game compatibility
-        - Incorrect screen presentation
-        - Native menu defect
-        - Controller or touch input
-        - Performance
-        - Android frontend integration
-        - Other
+      label: Mono3DS version
+      placeholder: v0.4.0-preview
     validations:
       required: true
   - type: dropdown
@@ -24,38 +19,41 @@ body:
     attributes:
       label: Platform
       options:
-        - Android ARM64
         - Windows x64
+        - Android ARM64
     validations:
       required: true
   - type: input
-    id: version
+    id: device
     attributes:
-      label: Mono3DS release or build
-      placeholder: v0.4.0-preview
-    validations:
-      required: true
-  - type: input
-    id: environment
-    attributes:
-      label: Device, OS version, GPU and renderer
-      placeholder: AYANEO Pocket AIR Mini, Android 11, Mali-G76, Vulkan
+      label: Device model and operating system version
     validations:
       required: true
   - type: input
     id: game
     attributes:
-      label: Game title, region, revision, language and selected layout if applicable
+      label: Game, system, region and revision
+      description: Include the language if relevant. Leave blank for app-wide issues.
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Graphics backend
+      options:
+        - Vulkan
+        - OpenGL or OpenGL ES
+        - Software
+        - Unknown or not applicable
   - type: textarea
     id: steps
     attributes:
-      label: Steps to reproduce
-      description: Include the starting screen, controls used, frequency and whether Swap Screens helps.
+      label: Gameplay context and steps
+      description: What were you doing when it happened? Include the last working version if known.
     validations:
       required: true
   - type: textarea
-    id: outcome
+    id: result
     attributes:
       label: Expected and actual behaviour
+      description: For a successful test, say what worked and what you did not try.
     validations:
       required: true

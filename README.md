@@ -8,17 +8,17 @@ Mono3DS is an independent, open-source Nintendo DS and Nintendo 3DS emulator for
 
 **[Download Windows x64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/Mono3DS-v0.4.0-preview-Windows-x64.zip)** · **[Download Android ARM64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/Mono3DS-v0.4.0-preview-Android-arm64.apk)**
 
-[Checksums](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/SHA256SUMS.txt) · [Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.4.0-preview) · [Report an issue](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Build from source](#build-from-source)
+[Checksums](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/SHA256SUMS.txt) · [Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.4.0-preview) · [Bug reports](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Game compatibility](https://github.com/pixelsinyapocket/Mono3DS/issues/new?template=game_compatibility.yml) · [Discussions](https://github.com/pixelsinyapocket/Mono3DS/discussions) · [Build from source](#build-from-source)
 
-This is an early preview. Keep backups of in-game saves. Some scenes still need both original screens or manual recovery.
+This preview is for testing. Back up your saves before updating. Some scenes still need both screens or manual recovery. Use the [Mono3DS releases page](https://github.com/pixelsinyapocket/Mono3DS/releases) for updates. The Android update checker still queries Azahar.
 
 ## How it plays
 
-Automatic presentation keeps the active screen prominent. Recognised interactions can use controller-driven menus or the complete original touch interface. Both screens remain available when the game needs them or the layout is uncertain. Emulation compatibility and single-screen enhancements are separate.
+Automatic presentation keeps the active screen prominent. For recognised interactions, Mono3DS can show controller-driven menus or the original touch interface. If it cannot identify the active screen, it can show both. Emulation compatibility and single-screen enhancements are separate.
 
 | Games | Preview coverage |
 | --- | --- |
-| Pokémon Y and Alpha Sapphire | Enhanced 3DS menus, live moves and PP, contextual Bag and party screens on recognised revisions. AreaNav minimap is experimental. |
+| Pokémon Y and Alpha Sapphire | Enhanced 3DS menus with live moves and PP. Bag and party layouts depend on the scene and game revision. AreaNav minimap is experimental. |
 | Pokémon Sun | Experimental battle and move menus, prompts and original interfaces. Some transitions still fall back. |
 | Pokémon Platinum | Experimental single-screen DS play. Windows has native battle actions with original moves and party overlays. Android uses original DS battle controls. |
 | Pokémon HeartGold, White and White 2 | Partial DS recognition. Introductory and battle coverage varies by title. |
@@ -37,9 +37,9 @@ Automatic presentation keeps the active screen prominent. Recognised interaction
 
 Download the package and compare its SHA-256 hash with the checksums above. In PowerShell use `Get-FileHash .\filename -Algorithm SHA256`. Supply your own lawfully obtained, compatible games. No games, Nintendo firmware dumps or console keys are included.
 
-**Windows x64** — Extract the entire ZIP to a short writable path such as `C:\Mono3DS`. Keep the empty **user** directory, DLLs and plugins next to **Mono3DS.exe**. Back up the whole user directory before upgrading. Open your game or add a library directory. Keep DS filenames unique because DS saves use the filename under `user/nds`.
+**Windows x64** — Extract the entire ZIP to a short writable path such as `C:\Mono3DS`. Keep the empty **user** directory, DLLs and plugins next to **Mono3DS.exe**. Back up the whole user directory before upgrading. Open your game or add a library directory. Keep DS filenames unique. DS saves use the filename under `user/nds`.
 
-**Android ARM64** — Open the APK and allow installation from your file manager if prompted. Update a compatible release installation in place. If Android rejects the signature, stop and back up your data before making changes. Do not uninstall to troubleshoot. Keep the existing user directory or choose a dedicated writable folder and grant access. Choose a game folder containing your DS and 3DS files, then refresh the library. DS saves are private to this app. A separate DS test app does not share them.
+**Android ARM64** — Open the APK and allow installation from your file manager if prompted. Update a compatible release installation in place. If Android rejects the signature, stop and back up your data before making changes. Do not uninstall to troubleshoot. Keep the existing user directory or choose a dedicated writable folder and grant access. Choose one games folder. You can keep DS and 3DS games in separate subfolders inside it. Pull down on the game list to refresh it. DS saves are private to this app. A separate DS test app does not share them.
 
 For 3DS single-screen play, select **Mono3DS (Experimental)** with stereo off. Daijishō player integration is not verified. Launch from the Mono3DS library.
 
@@ -69,6 +69,8 @@ The current Windows development build produces `build/bin/Release/Mono3DS.exe`. 
 
 ## Feedback and credits
 
-Use the [issue forms](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) for Mono3DS bugs and feature requests. Include the platform, release and steps to reproduce. Never upload games, saves, system files, keys or unredacted personal information.
+We welcome [bug and compatibility reports](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose), including games that work well. Use [Discussions](https://github.com/pixelsinyapocket/Mono3DS/discussions) for questions and [Ideas](https://github.com/pixelsinyapocket/Mono3DS/discussions/categories/ideas) for feature suggestions. Please read the [reporting guide](CONTRIBUTING.md) and [security policy](SECURITY.md) before posting.
+
+**Pixels inya pocket** manages official development and releases. We are not accepting external code contributions at present. You are welcome to fork the project and develop independently under the applicable licences.
 
 Based on [Azahar 2127.1.1](https://github.com/azahar-emu/azahar/tree/5f885223e336d9059835cc37255a3999f7dcb042), building on Citra, Lime3DS and their contributors. Mono3DS modifications by **Pixels inya pocket**. Distributed under the [GNU GPL v3](LICENSE.txt), with later versions where stated. Existing notices and separate dependency terms remain in force. See [third-party credits and source](THIRD_PARTY.md).

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and support
+    url: https://github.com/pixelsinyapocket/Mono3DS/discussions/categories/q-a
+    about: Ask for help with setup or gameplay.
+  - name: Feature suggestions
+    url: https://github.com/pixelsinyapocket/Mono3DS/discussions/categories/ideas
+    about: Share an idea or add to an existing discussion.
