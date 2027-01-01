@@ -155,6 +155,14 @@ class GameAdapter(
     override fun onLongClick(view: View): Boolean {
         val context = view.context
         val holder = view.tag as GameViewHolder
+        if (holder.game.fileType == "Nintendo DS") {
+            MaterialAlertDialogBuilder(context)
+                .setTitle(holder.game.fileType)
+                .setMessage(holder.game.filename)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+            return true
+        }
         if (!gameExists(holder.game)) return true
 
         if (!holder.game.valid) {

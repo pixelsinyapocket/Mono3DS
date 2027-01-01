@@ -4,7 +4,12 @@
     <item
         android:id="@+id/gamesFragment"
         android:icon="@drawable/selector_controller"
-        android:title="@string/home_games" />
+        android:title="@string/library_3ds" />
+
+    <item
+        android:id="@+id/dsGamesFragment"
+        android:icon="@drawable/ic_splitscreen"
+        android:title="@string/library_ds" />
 
     <item
         android:id="@+id/searchFragment"

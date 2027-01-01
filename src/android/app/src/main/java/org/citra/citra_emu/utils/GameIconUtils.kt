@@ -24,7 +24,10 @@ import org.citra.citra_emu.model.Game
 
 class GameIconFetcher(private val game: Game, private val options: Options) : Fetcher {
     override suspend fun fetch(): FetchResult = DrawableResult(
-        drawable = getGameIcon(game.icon)!!.toDrawable(options.context.resources),
+        drawable = (if (game.fileType == "Nintendo DS") {
+            DsIcon.read(options.context.contentResolver, android.net.Uri.parse(game.path))
+        } else getGameIcon(game.icon))?.toDrawable(options.context.resources)
+            ?: throw java.io.IOException("No game icon"),
         isSampled = false,
         dataSource = DataSource.DISK
     )

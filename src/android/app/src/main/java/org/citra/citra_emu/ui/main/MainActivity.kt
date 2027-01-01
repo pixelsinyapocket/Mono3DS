@@ -162,7 +162,7 @@ class MainActivity :
         setUpNavigation(savedInstanceState, navHostFragment.navController)
         (binding.navigationView as NavigationBarView).setOnItemReselectedListener {
             when (it.itemId) {
-                R.id.gamesFragment -> {
+                R.id.gamesFragment, R.id.dsGamesFragment -> {
                     if (applicationsClickTimestamp.elapsedNow() < 300.milliseconds) {
                         Toast.makeText(this, BuildConfig.VERSION_NAME, Toast.LENGTH_LONG)
                             .show()

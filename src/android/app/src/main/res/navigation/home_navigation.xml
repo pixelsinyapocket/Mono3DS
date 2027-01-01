@@ -5,6 +5,13 @@
     app:startDestination="@id/gamesFragment">
 
     <fragment
+        android:id="@+id/dsGamesFragment"
+        android:name="org.citra.citra_emu.fragments.GamesFragment"
+        android:label="@string/library_ds">
+        <argument android:name="dsLibrary" app:argType="boolean" android:defaultValue="true" />
+    </fragment>
+
+    <fragment
         android:id="@+id/gamesFragment"
         android:name="org.citra.citra_emu.fragments.GamesFragment"
         android:label="PlatformGamesFragment" />

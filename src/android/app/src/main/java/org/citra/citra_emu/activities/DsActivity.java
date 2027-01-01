@@ -103,37 +103,13 @@ public final class DsActivity extends Activity {
     if (saved != null)
       return;
     thumbnails.execute(() -> {
-      try (ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(uri, "r")) {
-        java.io.FileDescriptor f = fd.getFileDescriptor();
-        byte[] bytes = new byte[576];
-        android.system.Os.lseek(f, 104, 0);
-        if (android.system.Os.read(f, bytes, 0, 4) != 4)
-          return;
-        int offset =
-            java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt();
-        if (offset < 512 || offset > 536870912)
-          return;
-        android.system.Os.lseek(f, offset, 0);
-        if (android.system.Os.read(f, bytes, 0, 576) != 576)
-          return;
-        int[] colors = new int[1024];
-        for (int i = 0; i < 1024; i++) {
-          int x = i % 32, y = i / 32;
-          int a = 32 + ((y / 8) * 4 + x / 8) * 32 + (y % 8) * 4 + x % 8 / 2;
-          int index = (bytes[a] >> ((x % 2) * 4)) & 15;
-          int b = 544 + index * 2, v = (bytes[b] & 255) | (bytes[b + 1] << 8);
-          if (index != 0)
-            colors[i] = Color.rgb(
-                (v & 31) * 255 / 31, ((v >> 5) & 31) * 255 / 31, ((v >> 10) & 31) * 255 / 31);
-        }
-        Bitmap art = Bitmap.createBitmap(colors, 32, 32, Bitmap.Config.ARGB_8888);
-        icons.put(key, art);
-        runOnUiThread(() -> {
-          if (key.equals(icon.getTag()))
-            icon.setImageBitmap(art);
-        });
-      } catch (Exception ignored) { /* File providers can be non-seekable. */
-      }
+      Bitmap art = org.citra.citra_emu.utils.DsIcon.read(getContentResolver(), uri);
+      if (art == null) return;
+      icons.put(key, art);
+      runOnUiThread(() -> {
+        if (key.equals(icon.getTag()))
+          icon.setImageBitmap(art);
+      });
     });
   }
   void library() {

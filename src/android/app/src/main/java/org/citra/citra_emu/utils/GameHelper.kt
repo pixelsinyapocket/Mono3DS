@@ -21,6 +21,7 @@ import org.citra.citra_emu.model.Game
 import org.citra.citra_emu.model.GameInfo
 
 object GameHelper {
+    const val KEY_DS_PATH = "ds_game_path"
     const val KEY_GAME_PATH = "game_path"
     const val KEY_GAMES = "Games"
 
@@ -33,9 +34,14 @@ object GameHelper {
         val context = CitraApplication.appContext
         preferences = PreferenceManager.getDefaultSharedPreferences(context)
         val gamesDir = preferences.getString(KEY_GAME_PATH, "")
-        val gamesUri = Uri.parse(gamesDir)
-
-        addGamesRecursive(games, FileUtil.listFiles(gamesUri), 3)
+        val dsDir = preferences.getString(KEY_DS_PATH, "")
+        if (!gamesDir.isNullOrBlank()) {
+            addGamesRecursive(games, FileUtil.listFiles(Uri.parse(gamesDir)), 3,
+                includeDs = dsDir.isNullOrBlank() || dsDir == gamesDir)
+        }
+        if (!dsDir.isNullOrBlank() && dsDir != gamesDir) {
+            addGamesRecursive(games, FileUtil.listFiles(Uri.parse(dsDir)), 3, dsOnly = true)
+        }
         NativeLibrary.getInstalledGamePaths().forEach {
             games.add(
                 getGame(Uri.parse(it.path), isInstalled = true, addedToLibrary = true, it.mediaType)
@@ -59,7 +65,9 @@ object GameHelper {
     private fun addGamesRecursive(
         games: MutableList<Game>,
         files: Array<CheapDocument>,
-        depth: Int
+        depth: Int,
+        includeDs: Boolean = true,
+        dsOnly: Boolean = false
     ) {
         if (depth <= 0) {
             return
@@ -71,15 +79,15 @@ object GameHelper {
                 return@forEach
             }
             if (it.isDirectory) {
-                addGamesRecursive(games, FileUtil.listFiles(it.uri), depth - 1)
+                addGamesRecursive(games, FileUtil.listFiles(it.uri), depth - 1, includeDs, dsOnly)
             } else {
-                if (filename.endsWith(".nds", true) && java.io.File(
+                if (includeDs && filename.endsWith(".nds", true) && java.io.File(
                         CitraApplication.appContext.applicationInfo.nativeLibraryDir, "libmelondsds.so"
                     ).exists()
                 ) {
                     games.add(Game(valid = true, title = filename.dropLast(4), path = it.uri.toString(),
                         fileType = "Nintendo DS", filename = filename))
-                } else if (Game.extensions.contains(FileUtil.getExtension(it.uri))) {
+                } else if (!dsOnly && Game.extensions.contains(FileUtil.getExtension(it.uri))) {
                     games.add(
                         getGame(
                             it.uri,

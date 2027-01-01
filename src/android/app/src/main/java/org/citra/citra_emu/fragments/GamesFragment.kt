@@ -5,6 +5,8 @@
 package org.citra.citra_emu.fragments
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.widget.Toast
 import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -33,6 +35,7 @@ import org.citra.citra_emu.CitraApplication
 import org.citra.citra_emu.NativeLibrary
 import org.citra.citra_emu.R
 import org.citra.citra_emu.adapters.GameAdapter
+import org.citra.citra_emu.utils.GameHelper
 import org.citra.citra_emu.databinding.FragmentGamesBinding
 import org.citra.citra_emu.features.settings.model.CitraSettings
 import org.citra.citra_emu.model.Game
@@ -120,6 +123,22 @@ class GamesFragment : Fragment() {
         pendingCompressInvocation = null
     }
 
+    private val dsLibrary get() = arguments?.getBoolean("dsLibrary") == true
+    private val chooseFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val context = requireContext()
+        try {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: SecurityException) {
+            Toast.makeText(context, R.string.library_access_failed, Toast.LENGTH_LONG).show()
+            return@registerForActivityResult
+        }
+        val key = if (dsLibrary) GameHelper.KEY_DS_PATH else GameHelper.KEY_GAME_PATH
+        PreferenceManager.getDefaultSharedPreferences(context).edit().putString(key, uri.toString()).apply()
+        if (dsLibrary) gamesViewModel.reloadGames(true)
+        else homeViewModel.setGamesDir(requireActivity(), uri.path.orEmpty())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enterTransition = MaterialFadeThrough()
@@ -153,6 +172,8 @@ class GamesFragment : Fragment() {
             }
         )
 
+        binding.chooseFolder.setText(if (dsLibrary) R.string.choose_ds else R.string.choose_3ds)
+        binding.chooseFolder.setOnClickListener { chooseFolder.launch(null) }
         binding.gridGames.apply {
             layoutManager = GridLayoutManager(
                 requireContext(),
@@ -195,11 +216,9 @@ class GamesFragment : Fragment() {
                 repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     gamesViewModel.isReloading.collect { isReloading ->
                         binding.swipeRefresh.isRefreshing = isReloading
-                        if (gamesViewModel.games.value.isEmpty() && !isReloading) {
-                            binding.noticeText.visibility = View.VISIBLE
-                        } else {
-                            binding.noticeText.visibility = View.INVISIBLE
-                        }
+                        binding.chooseFolder.isEnabled = !isReloading
+                        if (!isReloading) setAdapter(gamesViewModel.games.value)
+                        else binding.noticeText.visibility = View.INVISIBLE
                     }
                 }
             }
@@ -240,12 +259,13 @@ class GamesFragment : Fragment() {
 
     private fun setAdapter(games: List<Game>) {
         val preferences = PreferenceManager.getDefaultSharedPreferences(CitraApplication.appContext)
-        if (preferences.getBoolean(CitraSettings.PREF_SHOW_HOME_APPS, false)) {
-            (binding.gridGames.adapter as GameAdapter).submitList(games)
-        } else {
-            val filteredList = games.filter { !it.isSystemTitle }
-            (binding.gridGames.adapter as GameAdapter).submitList(filteredList)
+        val showSystem = preferences.getBoolean(CitraSettings.PREF_SHOW_HOME_APPS, false)
+        val visible = games.filter {
+            (it.fileType == "Nintendo DS") == dsLibrary && (showSystem || !it.isSystemTitle)
         }
+        binding.noticeText.visibility =
+            if (visible.isEmpty() && !gamesViewModel.isReloading.value) View.VISIBLE else View.INVISIBLE
+        gameAdapter.submitList(visible)
     }
 
     private fun scrollToTop() {
@@ -264,8 +284,11 @@ class GamesFragment : Fragment() {
         val spacingNavigationRail =
             resources.getDimensionPixelSize(R.dimen.spacing_navigation_rail)
 
+        val header = binding.chooseFolder.layoutParams as MarginLayoutParams
+        header.topMargin = barInsets.top
+        binding.chooseFolder.layoutParams = header
         binding.gridGames.updatePadding(
-            top = barInsets.top + extraListSpacing,
+            top = extraListSpacing,
             bottom = barInsets.bottom + spacingNavigation + extraListSpacing
         )
 
