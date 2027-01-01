@@ -516,8 +516,8 @@ void Java_org_citra_citra_1emu_NativeLibrary_surfaceChanged(JNIEnv* env,
 void Java_org_citra_citra_1emu_NativeLibrary_setPairedDual(JNIEnv*, jobject, jboolean dual) {
     std::scoped_lock lock(surface_mutex);
     if (Frontend::force_dual.exchange(dual) != bool(dual) && Frontend::paired_display) {
-        if (secondary_window)
-            secondary_window->TouchReleased();
+        if (window)
+            window->TouchReleased();
         Frontend::paired_layout_dirty = true;
     }
 }
@@ -1064,7 +1064,7 @@ jboolean Java_org_citra_citra_1emu_NativeLibrary_onSecondaryTouchEvent([[maybe_u
                                                                        [[maybe_unused]] jobject obj,
                                                                        jfloat x, jfloat y,
                                                                        jboolean pressed) {
-    if (!secondary_window) {
+    if (!secondary_window || Frontend::paired_display) {
         return JNI_FALSE;
     }
     return static_cast<jboolean>(secondary_window->OnTouchEvent(
@@ -1074,7 +1074,7 @@ jboolean Java_org_citra_citra_1emu_NativeLibrary_onSecondaryTouchEvent([[maybe_u
 void Java_org_citra_citra_1emu_NativeLibrary_onSecondaryTouchMoved([[maybe_unused]] JNIEnv* env,
                                                                    [[maybe_unused]] jobject obj,
                                                                    jfloat x, jfloat y) {
-    if (secondary_window) {
+    if (secondary_window && !Frontend::paired_display) {
         secondary_window->OnTouchMoved((int)x, (int)y);
     }
 }

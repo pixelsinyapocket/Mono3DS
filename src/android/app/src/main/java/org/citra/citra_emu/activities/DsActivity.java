@@ -424,7 +424,7 @@ public final class DsActivity extends Activity {
     card.addView(name, -1, dp(40));
     String[] labels = {"Resume", "Automatic layout", "Both screens", "Return to library"};
     for (int i = 0; i < 4; i++) {
-      if (screen.lower != null && (i == 1 || i == 2)) continue;
+      if (screen.upper != null && (i == 1 || i == 2)) continue;
       final int index = i;
       boolean current = !screen.manual && (i == 1 && !screen.both || i == 2 && screen.both);
       Button b = action(labels[i] + (current ? "    ✓" : ""));
@@ -456,7 +456,7 @@ public final class DsActivity extends Activity {
       card.addView(b, -1, dp(44));
       card.addView(new View(this), 1, dp(6));
     }
-    if (screen.lower != null) {
+    if (screen.upper != null) {
       Button mode = action("Screen mode   ·   " + (screen.dual ? "Dual" : "Auto"));
       mode.setOnClickListener(v -> HandheldDisplays.select(this, () -> {
         screen.clearTouches();
@@ -561,10 +561,10 @@ public final class DsActivity extends Activity {
     final InputManager devices = getSystemService(InputManager.class);
     final DisplayManager displays = getSystemService(DisplayManager.class);
     Presentation panel;
-    View lower;
+    View upper;
     boolean dual = HandheldDisplays.dual(DsActivity.this);
     boolean split(int frame) { return dual || (frame & 15) == 2; }
-    final Rect lowerSource = new Rect(0, 192, 256, 384);
+    final Rect upperSource = new Rect(0, 0, 256, 192), upperTarget = new Rect();
     final DisplayManager.DisplayListener displayChanges = new DisplayManager.DisplayListener() {
       public void onDisplayAdded(int id) { updatePanel(); }
       public void onDisplayRemoved(int id) { updatePanel(); }
@@ -574,7 +574,7 @@ public final class DsActivity extends Activity {
     void closePanel() {
       Presentation old = panel;
       panel = null;
-      lower = null;
+      upper = null;
       if (old != null) {
         clearTouches();
         bottom.setEmpty();
@@ -600,44 +600,17 @@ public final class DsActivity extends Activity {
       Presentation next = new Presentation(DsActivity.this, target);
       next.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE |
           WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-      View touchView = new View(next.getContext()) {
+      View topView = new View(next.getContext()) {
         @Override protected void onDraw(Canvas canvas) {
-          if (lower != this) return;
+          if (upper != this) return;
           canvas.drawColor(Color.BLACK);
-          if (!split(lastFrame)) {
-            drawScreens(canvas, lastFrame, true);
-            return;
+          if (split(lastFrame)) {
+            fit(upperTarget, 0, 0, getWidth(), getHeight());
+            canvas.drawBitmap(bitmap, upperSource, upperTarget, null);
           }
-          fit(bottom, 0, 0, getWidth(), getHeight());
-          canvas.drawBitmap(bitmap, lowerSource, bottom, null);
-          drawCursor(canvas);
-        }
-        @Override public boolean onTouchEvent(MotionEvent event) {
-          if (lower != this || paused) return true;
-          int kind = event.getActionMasked();
-          if (kind == MotionEvent.ACTION_DOWN) {
-            for (int slot = 0; slot < n; ++slot)
-              if (boxes[slot].contains((int)event.getX(), (int)event.getY())) {
-                action = slot;
-                return true;
-              }
-          }
-          if (kind == MotionEvent.ACTION_DOWN && bottom.contains((int)event.getX(), (int)event.getY())) {
-            stylus = event.getPointerId(0);
-            drag = tap = true;
-          }
-          int i = event.findPointerIndex(stylus);
-          if (i >= 0 && !bottom.isEmpty()) setStylus(event.getX(i), event.getY(i));
-          if (kind == MotionEvent.ACTION_CANCEL || kind == MotionEvent.ACTION_UP ||
-              (kind == MotionEvent.ACTION_POINTER_UP && i == event.getActionIndex())) {
-            stylus = -1;
-            drag = false;
-            if (kind == MotionEvent.ACTION_CANCEL) tap = false;
-          }
-          return true;
         }
       };
-      next.setContentView(touchView);
+      next.setContentView(topView);
       next.setOnDismissListener(d -> { if (panel == next) closePanel(); });
       try {
         next.show();
@@ -646,7 +619,7 @@ public final class DsActivity extends Activity {
         n = 0;
         bottom.setEmpty();
         panel = next;
-        lower = touchView;
+        upper = topView;
         invalidate();
       } catch (WindowManager.InvalidDisplayException | WindowManager.BadTokenException ex) {
         android.util.Log.w("Mono3DS", "Second DS screen unavailable", ex);
@@ -726,7 +699,7 @@ public final class DsActivity extends Activity {
       action = -1;
     }
     void toggle() {
-      if (lower != null) return;
+      if (upper != null) return;
       manual = !manual;
       stylus = -1;
       drag = tap = false;
@@ -734,7 +707,6 @@ public final class DsActivity extends Activity {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
       int kind = e.getActionMasked();
-      if (lower != null && !showControls) return true;
       if (paused || kind == MotionEvent.ACTION_CANCEL) {
         clearTouches();
         return true;
@@ -754,13 +726,13 @@ public final class DsActivity extends Activity {
           else padPointers |= 1 << id;
         } else {
           boolean selected = false;
-          for (int i = 0; lower == null && i < n; i++)
+          for (int i = 0; i < n; i++)
             if (boxes[i].contains(px, py)) {
               action = i;
               selected = true;
               break;
             }
-          if (lower == null && !selected && stylus == -1 && bottom.contains(px, py)) {
+          if (!selected && stylus == -1 && bottom.contains(px, py)) {
             stylus = id;
             tap = drag = true;
           }
@@ -768,7 +740,7 @@ public final class DsActivity extends Activity {
       }
       if (kind == MotionEvent.ACTION_UP || kind == MotionEvent.ACTION_POINTER_UP) {
         padPointers &= ~(1 << id);
-        if (lower == null && stylus == id) {
+        if (stylus == id) {
           stylus = -1;
           drag = false;
         }
@@ -778,7 +750,7 @@ public final class DsActivity extends Activity {
         int pointer = e.getPointerId(i);
         if ((padPointers & (1 << pointer)) != 0)
           held |= controls.buttons(e.getX(i), e.getY(i));
-        if (lower == null && pointer == stylus && !bottom.isEmpty())
+        if (pointer == stylus && !bottom.isEmpty())
           setStylus(e.getX(i) - inset, e.getY(i));
       }
       touchLatch |= held & ~controls.held;
@@ -807,7 +779,7 @@ public final class DsActivity extends Activity {
           cursor = 90;
       }
       int out = stepGame(bitmap, samples, ((pad | latch) & 4095) | stick | controls.held | touchLatch,
-          (lower != null ? (dual ? 2 : 0) : manual ? 1 : both ? 2 : 0) | (touch ? 4 : 0) | (tap ? 8 : 0), x, y, action);
+          (upper != null ? (dual ? 2 : 0) : manual ? 1 : both ? 2 : 0) | (touch ? 4 : 0) | (tap ? 8 : 0), x, y, action);
       action = -1;
       tap = false;
       latch = touchLatch = 0;
@@ -833,32 +805,19 @@ public final class DsActivity extends Activity {
       }
     }
     void drawScreens(Canvas c, int out) {
-      drawScreens(c, out, false);
-    }
-    void drawScreens(Canvas c, int out, boolean onBottom) {
-      boolean paintControls = showControls && !onBottom;
-      int inset = paintControls ? controls.inset : 0;
+      int inset = showControls ? controls.inset : 0;
       int mode = out & 15, sel = (out >> 6) & 3, w = getWidth() - 2 * inset, h = getHeight();
-      if (paintControls) {
+      if (showControls) {
         c.save();
         c.translate(inset, 0);
       }
-      if (lower == null || onBottom) n = (out >> 4) & 3;
+      if (upper != null) {
+        upper.invalidate();
+        if (split(out)) mode = 1; // Original touch LCD fills the activity.
+      }
+      n = (out >> 4) & 3;
       c.drawColor(0xff0d141e);
       fit(top, 0, 0, w, h);
-      if (lower != null && !onBottom) {
-        if (split(out)) {
-          n = 0;
-          source.set(0, 0, 256, 192);
-          c.drawBitmap(bitmap, source, top, null);
-        } else c.drawColor(Color.BLACK);
-        lower.invalidate();
-        if (paintControls) {
-          c.restore();
-          controls.draw(c);
-        }
-        return;
-      }
       bottom.setEmpty();
       if (mode == 1)
         bottom.set(top);
@@ -907,7 +866,7 @@ public final class DsActivity extends Activity {
         c.drawText((n == 2 ? yes : topics)[i], r.centerX(),
             r.centerY() + row * .14f, paint);
       }
-      if (paintControls) {
+      if (showControls) {
         c.restore();
         controls.draw(c);
       }

@@ -335,21 +335,17 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
     }
 #ifdef ANDROID
     if (paired_display) {
-        if (force_dual) {
-            layout = Layout::SingleFrameLayout(width, height, is_secondary, false);
-        } else {
-            if (layout_option != Settings::LayoutOption::Mono3DS || is_portrait_mode)
-                layout = Layout::MonoFrameLayout(width, height, false);
-            // A stacked fallback needs both LCDs. Preserve the detector flag
-            // so normal single-panel presentation can resume automatically.
-            if (layout.top_screen_enabled && layout.bottom_screen_enabled &&
-                layout.bottom_screen.top >= layout.top_screen.bottom) {
-                layout = Layout::SingleFrameLayout(width, height, is_secondary, false);
-                layout.bottom_overlay = true;
-            } else if (!is_secondary) {
-                layout = Layout::SingleFrameLayout(width, height, false, false);
-                layout.top_screen_enabled = false;
-            }
+        // RG DS runs the activity on the lower panel. Its Presentation is above.
+        const bool dual = force_dual.load();
+        if (!dual && (layout_option != Settings::LayoutOption::Mono3DS || is_portrait_mode))
+            layout = Layout::MonoFrameLayout(width, height, false);
+        if (dual || (layout.top_screen_enabled && layout.bottom_screen_enabled &&
+                     layout.bottom_screen.top >= layout.top_screen.bottom)) {
+            layout = Layout::SingleFrameLayout(width, height, !is_secondary, false);
+            layout.bottom_overlay = !dual;
+        } else if (is_secondary) {
+            layout = Layout::SingleFrameLayout(width, height, false, false);
+            layout.top_screen_enabled = false;
         }
     } else if (is_secondary) {
         layout = Layout::AndroidSecondaryLayout(width, height);
@@ -365,12 +361,7 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
         layout = Layout::GetCardboardSettings(layout);
     }
     layout.render_3d_mode = stereo_option;
-    bool owns_input = !is_secondary;
-#ifdef ANDROID
-    if (paired_display && !force_dual)
-        owns_input = is_secondary;
-#endif
-    if (owns_input) {
+    if (!is_secondary) {
         Mono3DS::layout_enabled = layout.bottom_overlay;
         Mono3DS::touch_crop = layout.overlay_crop;
         if (layout.mono_panel != Mono3DS::Panel::Moves)
