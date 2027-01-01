@@ -67,6 +67,10 @@ cmake --build build --target citra_meta
 
 The current Windows development build produces `build/bin/Release/Mono3DS.exe`. The portable package includes the runtime files, licences and an empty **user** directory.
 
+## Support the Project
+
+Mono3DS is free and open source. If you’d like to support development, you can [donate via PayPal](https://paypal.me/pixelsinyapocket). Donations are entirely optional.
+
 ## Feedback and credits
 
 We welcome [bug and compatibility reports](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose), including games that work well. Use [Discussions](https://github.com/pixelsinyapocket/Mono3DS/discussions) for questions and [Ideas](https://github.com/pixelsinyapocket/Mono3DS/discussions/categories/ideas) for feature suggestions. Please read the [reporting guide](CONTRIBUTING.md) and [security policy](SECURITY.md) before posting.
