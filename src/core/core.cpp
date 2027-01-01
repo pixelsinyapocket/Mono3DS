@@ -9,6 +9,7 @@
 #include "audio_core/dsp_interface.h"
 #include "audio_core/hle/hle.h"
 #include "audio_core/lle/lle.h"
+#include "common/mono_trace.h"
 #include "common/arch.h"
 #include "common/logging/log.h"
 #include "common/scope_exit.h"
@@ -1094,7 +1095,9 @@ void System::serialize(Archive& ar, const unsigned int file_version) {
             } else {
                 if (is_sun)
                     Mono3DS::Sun::BeginPresentation();
-                LOG_INFO(Core, "Mono3DS restored {:016X} PID {}", expected_title, Mono3DS::process_id);
+                if (Mono3DS::TraceState()) {
+                    LOG_INFO(Core, "Mono3DS restored {:016X} PID {}", expected_title, Mono3DS::process_id);
+                }
             }
         }
 

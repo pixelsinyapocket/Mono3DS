@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 #include <fmt/format.h>
+#include "common/mono_trace.h"
 #include "common/file_derived.h"
 #include "common/file_util.h"
 #include "common/literals.h"
@@ -208,9 +209,11 @@ ResultStatus AppLoader_NCCH::LoadExec(std::shared_ptr<Kernel::Process>& process)
                                codeset->CodeSegment().addr == 0x100000 &&
                                size == build->text_size && text == build->text_id;
             sun = match && Mono3DS::MatchesSun(program_id, identity.revision, text);
-            LOG_INFO(Loader, "Mono3DS capture title={:016X} size={:X} text={:016X} "
-                             "base_match={} layout={}",
-                     static_cast<u64>(program_id), size, text, match, sun ? "Sun" : "universal");
+            if (Mono3DS::TraceState()) {
+                LOG_INFO(Loader, "Mono3DS capture title={:016X} size={:X} text={:016X} "
+                                 "base_match={} layout={}",
+                         static_cast<u64>(program_id), size, text, match, sun ? "Sun" : "universal");
+            }
         }
         bool oot = false;
         if (program_id == Mono3DS::Oot::Title && overlay_ncch == &base_ncch &&
@@ -219,7 +222,9 @@ ResultStatus AppLoader_NCCH::LoadExec(std::shared_ptr<Kernel::Process>& process)
             overlay_ncch->exheader_header.codeset_info.text.code_size == Mono3DS::Oot::TextSize &&
             code.size() >= Mono3DS::Oot::TextSize) {
             oot = identity.text == Mono3DS::Oot::Fingerprint;
-            LOG_INFO(Loader, "Mono3DS Ocarina of Time AQEE profile match={}", oot);
+            if (Mono3DS::TraceState()) {
+                LOG_INFO(Loader, "Mono3DS Ocarina of Time AQEE profile match={}", oot);
+            }
         }
         if (const auto* candidate = Mono3DS::FindProfile(program_id)) {
             const auto& profile = *candidate;
@@ -230,8 +235,10 @@ ResultStatus AppLoader_NCCH::LoadExec(std::shared_ptr<Kernel::Process>& process)
                 id == profile.text_id) {
                 Mono3DS::detector.profile = &profile;
             }
-            LOG_INFO(Loader, "Mono3DS title {:016X} text {:016X}, profile {}", program_id, id,
-                     Mono3DS::detector.profile != nullptr);
+            if (Mono3DS::TraceState()) {
+                LOG_INFO(Loader, "Mono3DS title {:016X} text {:016X}, profile {}", program_id, id,
+                         Mono3DS::detector.profile != nullptr);
+            }
         }
 
         codeset->entrypoint = codeset->CodeSegment().addr;

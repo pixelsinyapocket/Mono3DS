@@ -1,3 +1,4 @@
+#include "common/mono_trace.h"
 #include "common/mono_wait.h"
 #include "common/mono_view.h"
 #include <bit>
@@ -184,7 +185,7 @@ void RendererBase::PreparePresentation(const Pica::PicaCore& pica) {
     const auto previous = Mono3DS::CurrentScreens();
     Mono3DS::detected = next;
     const auto id = Mono3DS::running_build;
-    if (id.title == 0x0004000000164800ULL && !id.revision &&
+    if (Mono3DS::TraceState() && id.title == 0x0004000000164800ULL && !id.revision &&
         id.text == Mono3DS::FindCaptureBuild(id.title)->text_id) {
         LOG_INFO(Render, "Mono3DS Sun LCD {} -> {} top_black={} bottom_black={}",
                  static_cast<int>(current), static_cast<int>(next), top_black, bottom_black);
@@ -282,12 +283,14 @@ void RendererBase::EndFrame() {
                              read(0x67294c).value_or(0), read(0x6729ac).value_or(0),
                              read(0x6729bc).value_or(0));
                 }
-                const auto& frame = render_window.GetFramebufferLayout();
-                LOG_INFO(Render, "Mono3DS Sun scene {} preset={} manual={} top={} bottom={} panel={} rect={}x{}",
-                         static_cast<int>(next), Mono3DS::Value(Mono3DS::Mode),
-                         static_cast<int>(Mono3DS::manual.load()), frame.top_screen_enabled,
-                         frame.bottom_screen_enabled, static_cast<int>(frame.mono_panel),
-                         frame.bottom_screen.GetWidth(), frame.bottom_screen.GetHeight());
+                if (Mono3DS::TraceState()) {
+                    const auto& frame = render_window.GetFramebufferLayout();
+                    LOG_INFO(Render, "Mono3DS Sun scene {} preset={} manual={} top={} bottom={} panel={} rect={}x{}",
+                             static_cast<int>(next), Mono3DS::Value(Mono3DS::Mode),
+                             static_cast<int>(Mono3DS::manual.load()), frame.top_screen_enabled,
+                             frame.bottom_screen_enabled, static_cast<int>(frame.mono_panel),
+                             frame.bottom_screen.GetWidth(), frame.bottom_screen.GetHeight());
+                }
             }
         } else if (oot) {
             const auto next = Mono3DS::Oot::detector.Sample(read);
@@ -302,8 +305,10 @@ void RendererBase::EndFrame() {
                     UpdateCurrentFramebufferLayout(false);
                     Core::PerfStats::game_frames_updated = true;
                 }
-                LOG_INFO(Render, "Mono3DS AQEE {}", next == Mono3DS::Screens::Top ? "play" :
-                         next == Mono3DS::Screens::Overlay ? "pause" : "fallback");
+                if (Mono3DS::TraceState()) {
+                    LOG_INFO(Render, "Mono3DS AQEE {}", next == Mono3DS::Screens::Top ? "play" :
+                             next == Mono3DS::Screens::Overlay ? "pause" : "fallback");
+                }
             }
         } else if (Mono3DS::detector.Tick(read, regular_sample) || Mono3DS::refresh) {
             const auto scene = Mono3DS::detector.current;
@@ -355,7 +360,7 @@ void RendererBase::EndFrame() {
             }
             // Capture only transitions, including failed recognition on the handheld.
             const auto& detector = Mono3DS::detector;
-            if (detector.profile) {
+            if (Mono3DS::TraceState() && detector.profile) {
                 const auto& addr = detector.profile->addresses;
                 const auto word = [&](u32 at) { return read(at).value_or(0); };
                 LOG_INFO(Render, "Mono3DS state {} battle={} ui={:x},{:x},{:x},{:x},{} "

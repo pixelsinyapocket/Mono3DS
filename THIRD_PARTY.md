@@ -1,10 +1,10 @@
 # Credits and corresponding source
 
-Mono3DS v0.4.0-preview is maintained by **Pixels inya pocket**. This independent distribution modifies Azahar 2127.1.1 for single-screen layouts, game-state recognition, menu rendering, input, Android storage recovery and handheld presentation. The original copyright notices and licence headers remain with the code.
+Mono3DS v0.4.1-preview is maintained by **Pixels inya pocket**. This independent distribution modifies Azahar 2127.1.1 for single-screen layouts, game-state recognition, menu rendering, input, Android storage recovery and handheld presentation. The original copyright notices and licence headers remain with the code.
 
 ## Source
 
-The [release tag](https://github.com/pixelsinyapocket/Mono3DS/tree/v0.4.0-preview) contains the build scripts, editable sources and [dependency locations](.gitmodules). Use the recursive clone command in the [README](README.md) to fetch the exact dependency commits, including nested submodules. GitHub’s automatic tarball and ZIP do not fetch these. Version strings, build dates and signatures can differ on a local rebuild.
+The [release tag](https://github.com/pixelsinyapocket/Mono3DS/tree/v0.4.1-preview) contains the build scripts, editable sources and [dependency locations](.gitmodules). Use the recursive clone command in the [README](README.md) to fetch the exact dependency commits, including nested submodules. GitHub’s automatic tarball and ZIP do not fetch these. Version strings, build dates and signatures can differ on a local rebuild.
 
 ## Notices
 

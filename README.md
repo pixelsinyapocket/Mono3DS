@@ -4,13 +4,13 @@
 
 Mono3DS is an independent, open-source Nintendo DS and Nintendo 3DS emulator for handhelds and PCs by [Pixels inya pocket](https://www.youtube.com/channel/UCplJuNEomItigpReYohKoiQ). It builds on Azahar and melonDS DS. It is unaffiliated with their maintainers, Nintendo, Game Freak or The Pokémon Company.
 
-## Public preview · v0.4.0-preview
+## Public preview · v0.4.1-preview
 
-**[Download Windows x64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/Mono3DS-v0.4.0-preview-Windows-x64.zip)** · **[Download Android ARM64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/Mono3DS-v0.4.0-preview-Android-arm64.apk)**
+**[Download Windows x64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.1-preview/Mono3DS-v0.4.1-preview-Windows-x64.zip)** · **[Download Android ARM64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.1-preview/Mono3DS-v0.4.1-preview-Android-arm64.apk)**
 
-[Checksums](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/SHA256SUMS.txt) · [Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.4.0-preview) · [Bug reports](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Game compatibility](https://github.com/pixelsinyapocket/Mono3DS/issues/new?template=game_compatibility.yml) · [Discussions](https://github.com/pixelsinyapocket/Mono3DS/discussions) · [Build from source](#build-from-source)
+[Checksums](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.1-preview/SHA256SUMS.txt) · [Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.4.1-preview) · [Bug reports](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Game compatibility](https://github.com/pixelsinyapocket/Mono3DS/issues/new?template=game_compatibility.yml) · [Discussions](https://github.com/pixelsinyapocket/Mono3DS/discussions) · [Build from source](#build-from-source)
 
-This preview is for testing. Back up your saves before updating. Some scenes still need both screens or manual recovery. Use the [Mono3DS releases page](https://github.com/pixelsinyapocket/Mono3DS/releases) for updates. The Android update checker still queries Azahar.
+This preview is for testing. Back up your saves before updating. Some scenes still need both screens or manual recovery. Use the [Mono3DS releases page](https://github.com/pixelsinyapocket/Mono3DS/releases) for updates. Automatic update checks are disabled.
 
 ## How it plays
 
@@ -48,7 +48,7 @@ For 3DS single-screen play, select **Mono3DS (Experimental)** with stereo off. D
 Use Git with recursive submodules. GitHub’s automatic source ZIP omits the dependency checkouts. Use a short path without spaces on Windows.
 
 ~~~sh
-git clone --branch v0.4.0-preview --recurse-submodules https://github.com/pixelsinyapocket/Mono3DS.git
+git clone --branch v0.4.1-preview --recurse-submodules https://github.com/pixelsinyapocket/Mono3DS.git
 cd Mono3DS
 ~~~
 

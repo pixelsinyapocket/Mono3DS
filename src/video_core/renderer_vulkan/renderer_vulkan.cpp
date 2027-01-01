@@ -3,6 +3,7 @@
 // Refer to the LICENSE.txt file included.
 
 #include "video_core/mono_menu.h"
+#include "common/mono_trace.h"
 #include "common/assert.h"
 #include "common/logging/log.h"
 #include "common/memory_detect.h"
@@ -1132,10 +1133,12 @@ void RendererVulkan::DrawScreens(Frame* frame, const Layout::FramebufferLayout& 
             layout.bottom_screen_enabled && layout.mono_panel == Mono3DS::Panel::Full;
         if (original_overlay != original_overlay_drawn) {
             original_overlay_drawn = original_overlay;
-            LOG_INFO(Render_Vulkan, "Mono3DS original overlay={} top={}x{} bottom=({},{}) {}x{}",
-                     original_overlay, top_screen.GetWidth(), top_screen.GetHeight(),
-                     bottom_screen.left, bottom_screen.top, bottom_screen.GetWidth(),
-                     bottom_screen.GetHeight());
+            if (Mono3DS::TraceState()) {
+                LOG_INFO(Render_Vulkan, "Mono3DS original overlay={} top={}x{} bottom=({},{}) {}x{}",
+                         original_overlay, top_screen.GetWidth(), top_screen.GetHeight(),
+                         bottom_screen.left, bottom_screen.top, bottom_screen.GetWidth(),
+                         bottom_screen.GetHeight());
+            }
         }
     } else {
         DrawBottomScreen(layout, bottom_screen);

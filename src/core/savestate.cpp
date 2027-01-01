@@ -6,6 +6,7 @@
 #include <sstream>
 #include <cryptopp/hex.h>
 #include <fmt/ranges.h>
+#include "common/mono_trace.h"
 #include "common/archives.h"
 #include "common/file_util.h"
 #include "common/logging/log.h"
@@ -200,7 +201,7 @@ void System::SaveState(u32 slot) const {
     }
     // Correlate manual samples with the existing CRO load/unload log. No
     // automatic captures, guest memory scans or changes to the state format.
-    if (Mono3DS::FindCaptureBuild(title_id)) {
+    if (Mono3DS::TraceState() && Mono3DS::FindCaptureBuild(title_id)) {
         LOG_INFO(Core, "Mono3DS capture title={:016X} slot={} guest_ticks={}",
                  title_id, slot, CoreTiming().GetGlobalTicks());
     }

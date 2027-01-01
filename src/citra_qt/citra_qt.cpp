@@ -118,6 +118,7 @@
 #include "core/frontend/mono_sun.h"
 #include "common/mono_settings.h"
 #include "core/frontend/mono_profile.h"
+#include "common/mono_trace.h"
 #include "core/hle/service/am/am.h"
 #include "core/hle/service/fs/archive.h"
 #include "core/hle/service/nfc/nfc.h"
@@ -1642,8 +1643,10 @@ bool GMainWindow::LoadROM(const QString& filename) {
         layout = Settings::LayoutOption::Mono3DS;
         render_window->OnFramebufferSizeChanged();
         SyncMenuUISettings();
-        LOG_INFO(Frontend, "Mono3DS layout for {:016X}: {}", title_id,
-                 has_profile ? "profile" : "universal");
+        if (Mono3DS::TraceState()) {
+            LOG_INFO(Frontend, "Mono3DS layout for {:016X}: {}", title_id,
+                     has_profile ? "profile" : "universal");
+        }
     }
 #endif
 
@@ -5045,7 +5048,7 @@ int LaunchQtFrontend(int argc, char* argv[]) {
 
     QApplication app(argc, argv);
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Mono3DS"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("v0.4.0-preview"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("v0.4.1-preview"));
 
     // Required when using .qrc resources from within a static library.
     // See https://doc.qt.io/qt-5/resources.html#using-resources-in-a-library

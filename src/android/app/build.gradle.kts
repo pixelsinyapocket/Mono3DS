@@ -61,12 +61,12 @@ android {
     }
 
     defaultConfig {
-        // Keep playtest installs separate from existing Azahar profiles.
+        // Keep the published application ID stable across upgrades.
         applicationId = "org.mono3ds.emulator"
         minSdk = 29
         targetSdk = 37
         versionCode = autoVersion
-        versionName = "0.4.0-preview"
+        versionName = "0.4.1-preview"
 
         ndk {
             //noinspection ChromeOsAbiSupport

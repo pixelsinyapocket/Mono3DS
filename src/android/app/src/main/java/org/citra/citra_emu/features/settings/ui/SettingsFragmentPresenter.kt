@@ -16,7 +16,6 @@ import androidx.annotation.StringRes
 import androidx.preference.PreferenceManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlin.math.roundToInt
-import org.citra.citra_emu.BuildConfig
 import org.citra.citra_emu.CitraApplication
 import org.citra.citra_emu.R
 import org.citra.citra_emu.display.ScreenLayout
@@ -293,34 +292,7 @@ class SettingsFragmentPresenter(
                     IntSetting.TURBO_LIMIT.defaultValue.toFloat()
                 )
             )
-            add(
-                SwitchSetting(
-                    editingSettings,
-                    BooleanSetting.CHECK_FOR_UPDATES,
-                    R.string.check_for_updates,
-                    R.string.check_for_updates_description,
-                    BooleanSetting.CHECK_FOR_UPDATES.key,
-                    BooleanSetting.CHECK_FOR_UPDATES.defaultValue,
-                    isEnabled = !BuildConfig.DEBUG
-                )
-            )
             if (!BuildUtil.isGooglePlayBuild) {
-                add(
-                    SingleChoiceSetting(
-                        editingSettings,
-                        IntSetting.UPDATE_CHECK_CHANNEL,
-                        R.string.update_check_channel,
-                        R.string.update_check_channel_description,
-                        R.array.updateCheckChannels,
-                        R.array.updateCheckChannelsValues,
-                        IntSetting.UPDATE_CHECK_CHANNEL.key,
-                        IntSetting.UPDATE_CHECK_CHANNEL.defaultValue,
-                        isEnabled = (
-                            !BuildConfig.DEBUG &&
-                                editingSettings.get(BooleanSetting.CHECK_FOR_UPDATES)
-                            )
-                    )
-                )
                 add(
                     SwitchSetting(
                         editingSettings,

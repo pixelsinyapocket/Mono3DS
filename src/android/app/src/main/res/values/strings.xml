@@ -2,9 +2,9 @@
 <resources>
 
     <!-- General application strings -->
-    <string name="mono_credits" translatable="false">Mono3DS by Pixels inya pocket\nBased on Azahar, Citra and Lime3DS</string>
+    <string name="mono_credits" translatable="false">Mono3DS by Pixels inya pocket\nBased on Azahar, Citra and Lime3DS. Nintendo DS support uses melonDS DS and libretro.</string>
     <string name="app_name" translatable="false">Mono3DS</string>
-    <string name="app_disclaimer">This software will run applications for the Nintendo 3DS handheld game console. No game titles are included.\n\nBefore you can begin with emulating, please select a folder to store Mono3DS\'s user data in.\n\nWhat\'s this:\n<a href='https://github.com/azahar-emu/azahar/wiki/Android-User-Data-and-Storage'>Wiki - Citra Android user data and storage</a></string>
+    <string name="app_disclaimer">Mono3DS runs Nintendo DS and Nintendo 3DS games. Supply your own games.\n\nBefore you can begin with emulating, please select a folder to store Mono3DS\'s user data in.\n\nWhat\'s this:\n<a href='https://github.com/azahar-emu/azahar/wiki/Android-User-Data-and-Storage'>Wiki - Citra Android user data and storage</a></string>
     <string name="app_notification_channel_name" translatable="false">Mono3DS</string>
     <string name="app_notification_channel_id" translatable="false">Azahar</string>
     <string name="app_notification_channel_description">Mono3DS 3DS emulator notifications</string>
