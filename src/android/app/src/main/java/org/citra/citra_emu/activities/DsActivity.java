@@ -89,11 +89,9 @@ public final class DsActivity extends Activity {
     return new File(u.getLastPathSegment()).getName();
   }
   String title(Uri u) {
-    return filename(u)
-        .replaceFirst("(?i)\\.nds$", "")
-        .replaceFirst("^\\d{4} - ", "")
-        .replaceAll("(?:\\s*\\([^()]*\\))+$", "")
-        .replaceFirst("^Pokemon(?: -)? ", "Pokémon ");
+    String label = getIntent().getStringExtra("dsTitle");
+    if (u.equals(getIntent().getData()) && label != null && !label.isEmpty()) return label;
+    return org.citra.citra_emu.utils.DsBanner.fallback(filename(u));
   }
   void artwork(Uri uri, ImageView icon) {
     String key = uri.toString();

@@ -11,19 +11,9 @@ public final class DsIcon {
   private DsIcon() {}
 
   public static Bitmap read(ContentResolver resolver, Uri uri) {
-    try (ParcelFileDescriptor fd = resolver.openFileDescriptor(uri, "r")) {
-      java.io.FileDescriptor f = fd.getFileDescriptor();
-      byte[] bytes = new byte[576];
-      android.system.Os.lseek(f, 104, 0);
-      if (android.system.Os.read(f, bytes, 0, 4) != 4)
-        return null;
-      int offset =
-          java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt();
-      if (offset < 512 || offset > 536870912)
-        return null;
-      android.system.Os.lseek(f, offset, 0);
-      if (android.system.Os.read(f, bytes, 0, 576) != 576)
-        return null;
+    try (ParcelFileDescriptor.AutoCloseInputStream input =
+             new ParcelFileDescriptor.AutoCloseInputStream(resolver.openFileDescriptor(uri, "r"))) {
+      byte[] bytes = DsBanner.read(input.getChannel(), 0, 576);
       int[] colors = new int[1024];
       for (int i = 0; i < 1024; i++) {
         int x = i % 32, y = i / 32;

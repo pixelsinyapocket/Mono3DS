@@ -85,7 +85,20 @@ object GameHelper {
                         CitraApplication.appContext.applicationInfo.nativeLibraryDir, "libmelondsds.so"
                     ).exists()
                 ) {
-                    games.add(Game(valid = true, title = filename.dropLast(4), path = it.uri.toString(),
+                    val title = try {
+                        CitraApplication.appContext.contentResolver.openFileDescriptor(it.uri, "r")
+                            ?.let { fd ->
+                                android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { input ->
+                                    DsBanner.title(input.channel)
+                                }
+                            }
+                    } catch (_: java.io.IOException) {
+                        null
+                    } catch (_: SecurityException) {
+                        null
+                    }
+                    games.add(Game(valid = true, title = title?.takeIf { name -> name.isNotBlank() }
+                        ?: DsBanner.fallback(filename), path = it.uri.toString(),
                         fileType = "Nintendo DS", filename = filename))
                 } else if (!dsOnly && Game.extensions.contains(FileUtil.getExtension(it.uri))) {
                     games.add(

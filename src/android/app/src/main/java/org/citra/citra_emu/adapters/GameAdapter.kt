@@ -138,7 +138,9 @@ class GameAdapter(
 
         if (game.fileType == "Nintendo DS") {
             view.context.startActivity(Intent(view.context,
-                org.citra.citra_emu.activities.DsActivity::class.java).setData(android.net.Uri.parse(game.path)))
+                org.citra.citra_emu.activities.DsActivity::class.java)
+                .setData(android.net.Uri.parse(game.path))
+                .putExtra("dsTitle", game.title))
             return
         }
         if (!gameExists(game)) return
@@ -836,6 +838,9 @@ class GameAdapter(
 
     private class DiffCallback : DiffUtil.ItemCallback<Game>() {
         override fun areItemsTheSame(oldItem: Game, newItem: Game): Boolean {
+            if (oldItem.fileType == "Nintendo DS" || newItem.fileType == "Nintendo DS") {
+                return oldItem.path == newItem.path
+            }
             // The title is taken into account to support 3DSX, which all have the titleID 0.
             // This only works now because we always return the English title, adjust if that changes.
             return oldItem.titleId == newItem.titleId && oldItem.title == newItem.title
