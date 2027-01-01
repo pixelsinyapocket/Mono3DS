@@ -66,7 +66,7 @@ android {
         minSdk = 29
         targetSdk = 37
         versionCode = autoVersion
-        versionName = "0.4.3-rgds.3"
+        versionName = "0.4.4-preview"
 
         ndk {
             //noinspection ChromeOsAbiSupport

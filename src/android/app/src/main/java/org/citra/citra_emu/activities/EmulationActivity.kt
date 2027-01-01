@@ -131,7 +131,7 @@ class EmulationActivity : AppCompatActivity() {
 
         loadGameSettings(game)
 
-        if (org.citra.citra_emu.display.HandheldDisplays.rgds)
+        if (org.citra.citra_emu.display.HandheldDisplays.hasPair(this))
             org.citra.citra_emu.features.input.InputMappingManager.rebuild()
         secondaryDisplayManager = SecondaryDisplay(this)
         secondaryDisplayManager.updateDisplay()

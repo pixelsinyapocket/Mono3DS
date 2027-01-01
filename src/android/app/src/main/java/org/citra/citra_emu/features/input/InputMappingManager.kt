@@ -4,6 +4,8 @@
 
 package org.citra.citra_emu.features.input
 
+import org.citra.citra_emu.CitraApplication
+import org.citra.citra_emu.display.HandheldDisplays
 import org.citra.citra_emu.features.settings.model.CitraSettings
 import org.citra.citra_emu.features.settings.model.InputMappingSetting
 
@@ -44,8 +46,9 @@ object InputMappingManager {
             val mapping = CitraSettings.activeSettings.get(setting)
             register(setting, mapping)
         }
-        if (org.citra.citra_emu.display.HandheldDisplays.rgds)
+        if (HandheldDisplays.hasPair(CitraApplication.appContext)) {
             GamepadHelper.handheldDefaults(::register)
+        }
     }
 
     fun clear() {

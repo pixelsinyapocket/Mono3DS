@@ -183,24 +183,22 @@ class EmulationFragment :
         savedInstanceState: Bundle?
     ): View {
         _binding = FragmentEmulationBinding.inflate(inflater)
-        binding.inGameMenu.menu.findItem(R.id.menu_secondary_screen_layout).isVisible =
-            emulationActivity.secondaryDisplayManager.availableDisplays.isNotEmpty()
-        binding.inGameMenu.menu.findItem(R.id.menu_landscape_screen_layout).isVisible =
-            CitraApplication.appContext.resources.configuration.orientation !=
-            Configuration.ORIENTATION_PORTRAIT
-        binding.inGameMenu.menu.findItem(R.id.menu_portrait_screen_layout).isVisible =
-            CitraApplication.appContext.resources.configuration.orientation ==
-            Configuration.ORIENTATION_PORTRAIT
-        if (HandheldDisplays.rgds) {
-            val menu = binding.inGameMenu.menu
-            menu.findItem(R.id.menu_secondary_screen_layout).apply {
-                title = "Screen mode"
-                isVisible = true
-            }
-            menu.findItem(R.id.menu_landscape_screen_layout).isVisible = false
-            menu.findItem(R.id.menu_swap_screens).isVisible = false
-        }
+        updateScreenMenu()
         return binding.root
+    }
+
+    private fun updateScreenMenu() {
+        val displays = emulationActivity.secondaryDisplayManager
+        val paired = displays.paired
+        val menu = binding.inGameMenu.menu
+        menu.findItem(R.id.menu_secondary_screen_layout).apply {
+            isVisible = paired || displays.availableDisplays.isNotEmpty()
+            title = if (paired) "Screen mode" else getString(R.string.emulation_secondary_display_management)
+        }
+        val portrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        menu.findItem(R.id.menu_landscape_screen_layout).isVisible = !paired && !portrait
+        menu.findItem(R.id.menu_portrait_screen_layout).isVisible = !paired && portrait
+        menu.findItem(R.id.menu_swap_screens).isVisible = !paired
     }
 
     // This is using the correct scope, lint is just acting up
@@ -238,6 +236,7 @@ class EmulationFragment :
             }
 
             override fun onDrawerOpened(drawerView: View) {
+                updateScreenMenu()
                 emulationActivity.releaseMenuInputs()
                 resumeAfterMenu = emulationState.isRunning
                 if (resumeAfterMenu) emulationState.pause()
@@ -333,7 +332,7 @@ class EmulationFragment :
                 }
 
                 R.id.menu_secondary_screen_layout -> {
-                    if (HandheldDisplays.rgds) {
+                    if (emulationActivity.secondaryDisplayManager.paired) {
                         val activity = requireActivity()
                         HandheldDisplays.select(activity) {
                             NativeLibrary.setPairedDual(HandheldDisplays.dual(activity))

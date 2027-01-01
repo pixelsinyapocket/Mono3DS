@@ -335,7 +335,7 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
     }
 #ifdef ANDROID
     if (paired_display) {
-        // RG DS runs the activity on the lower panel. Its Presentation is above.
+        // Keep touch input on the activity and present the upper LCD separately.
         const bool dual = force_dual.load();
         if (!dual && (layout_option != Settings::LayoutOption::Mono3DS || is_portrait_mode))
             layout = Layout::MonoFrameLayout(width, height, false);

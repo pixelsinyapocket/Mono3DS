@@ -583,7 +583,7 @@ public final class DsActivity extends Activity {
     }
 
     void updatePanel() {
-      if (!HandheldDisplays.rgds || screen != this || !isAttachedToWindow() ||
+      if (screen != this || !isAttachedToWindow() ||
           DsActivity.this.isFinishing() || DsActivity.this.isDestroyed() || DsActivity.this.isPausedForDisplay)
         return;
       Display target = null;
@@ -636,15 +636,13 @@ public final class DsActivity extends Activity {
 
     @Override protected void onAttachedToWindow() {
       super.onAttachedToWindow();
-      if (HandheldDisplays.rgds) {
-        displays.registerDisplayListener(displayChanges, getHandler());
-        updatePanel();
-      }
+      displays.registerDisplayListener(displayChanges, getHandler());
+      updatePanel();
       devices.registerInputDeviceListener(this, getHandler());
       updateControls();
     }
     @Override protected void onDetachedFromWindow() {
-      if (HandheldDisplays.rgds) displays.unregisterDisplayListener(displayChanges);
+      displays.unregisterDisplayListener(displayChanges);
       closePanel();
       devices.unregisterInputDeviceListener(this);
       reset();

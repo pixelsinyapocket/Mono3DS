@@ -49,11 +49,14 @@ class SecondaryDisplay(val context: Context) : DisplayManager.DisplayListener {
         displayManager.registerDisplayListener(this, null)
     }
 
+    val paired: Boolean
+        get() = currentDisplayId >= 0 && HandheldDisplays.isPair(
+            HandheldDisplays.primary(context), pres?.display)
+
     fun updateSurface() {
         val surface = pres?.getSurfaceHolder()?.surface
         if (surface != null && surface.isValid) {
-            NativeLibrary.secondarySurfaceChanged(surface, Build.VERSION.SDK_INT >= 30 &&
-                currentDisplayId >= 0 && HandheldDisplays.isPair(context.display, pres?.display), HandheldDisplays.dual(context))
+            NativeLibrary.secondarySurfaceChanged(surface, paired, HandheldDisplays.dual(context))
         } else {
             Log.warning("SecondaryDisplay Attempted to update null or invalid surface")
         }
@@ -95,7 +98,10 @@ class SecondaryDisplay(val context: Context) : DisplayManager.DisplayListener {
             return
         }
 
-        val displayToUse = if (availableDisplays.isEmpty() ||
+        val candidates = availableDisplays
+        val main = HandheldDisplays.primary(context)
+        val pair = candidates.firstOrNull { HandheldDisplays.isPair(main, it) }
+        val displayToUse = if (candidates.isEmpty() ||
             // Theoretically, the NONE option is no longer selectable, but
             // I am leaving this in for backwards compatibility
             CitraSettings.activeSettings.get(IntSetting.SECONDARY_DISPLAY_LAYOUT) ==
@@ -109,10 +115,13 @@ class SecondaryDisplay(val context: Context) : DisplayManager.DisplayListener {
             }
             vd.display
         } else if (preferredDisplayId >= 0 &&
-            availableDisplays.any { it.displayId == preferredDisplayId }
+            candidates.any { it.displayId == preferredDisplayId }
         ) {
             currentDisplayId = preferredDisplayId
-            availableDisplays.first { it.displayId == preferredDisplayId }
+            candidates.first { it.displayId == preferredDisplayId }
+        } else if (pair != null) {
+            currentDisplayId = pair.displayId
+            pair
         } else {
             val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
             val default = dm.displays.first { it.displayId == Display.DEFAULT_DISPLAY }
