@@ -128,6 +128,8 @@
     <string name="mono_profile_tested">Profile available · Earlier builds playtested</string>
     <string name="mono_profile_experimental">Experimental profile available</string>
     <string name="mono_shortcuts">Controller shortcuts\n\nLibrary · A to play, X for properties and Y to continue.\nIn game · R3 or Back opens the quick menu. Press L3 to toggle quick-peek. Hold mode is optional. Aim with the right stick and hold 3DS R to drag.\n\nCustom mappings take priority. Check Controls if a button is unavailable. Profile availability depends on the game revision and does not guarantee emulation compatibility.</string>
+    <string name="mono_support_project">Support the Project</string>
+    <string name="mono_paypal_link" translatable="false">https://paypal.me/pixelsinyapocket</string>
     <string name="mono_feedback">Report a Mono3DS issue</string>
     <string name="mono_source">Mono3DS on GitHub</string>
     <string name="mono_no_continue">No recently played game in this list.</string>

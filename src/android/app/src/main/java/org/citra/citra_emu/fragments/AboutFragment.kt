@@ -87,6 +87,9 @@ class AboutFragment : Fragment() {
         binding.buttonDiscord.setOnClickListener { openLink(getString(R.string.support_link)) }
         binding.buttonWebsite.setOnClickListener { openLink(getString(R.string.website_link)) }
         binding.buttonGithub.setOnClickListener { openLink(getString(R.string.github_link)) }
+        binding.monoSupportProject.setOnClickListener {
+            openLink(getString(R.string.mono_paypal_link))
+        }
         binding.monoFeedback.setOnClickListener {
             openLink(getString(R.string.github_link) + "/issues/new/choose")
         }
