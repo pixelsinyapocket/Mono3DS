@@ -19,17 +19,6 @@
             android:layout_height="wrap_content"
             android:layout_centerHorizontal="true" />
 
-        <com.google.android.material.textview.MaterialTextView
-            android:layout_below="@id/choose_folder"
-            android:id="@+id/notice_text"
-            style="@style/TextAppearance.Material3.BodyLarge"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:padding="@dimen/spacing_large"
-            android:text="@string/empty_platform"
-            android:visibility="gone" />
-
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/grid_games"
             android:layout_below="@id/choose_folder"
@@ -37,6 +26,31 @@
             android:layout_height="match_parent"
             android:clipToPadding="false"
             tools:listitem="@layout/card_game" />
+
+        <LinearLayout
+            android:id="@+id/empty_library"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/spacing_large"
+            android:visibility="gone">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/empty_choose_folder"
+                style="@style/Widget.Material3.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp" />
+
+            <com.google.android.material.textview.MaterialTextView
+                style="@style/TextAppearance.Material3.BodyMedium"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:layout_marginTop="8dp"
+                android:text="@string/empty_platform" />
+        </LinearLayout>
 
     </RelativeLayout>
 

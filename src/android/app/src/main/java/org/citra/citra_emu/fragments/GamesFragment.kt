@@ -173,7 +173,9 @@ class GamesFragment : Fragment() {
         )
 
         binding.chooseFolder.setText(if (dsLibrary) R.string.choose_ds else R.string.choose_3ds)
+        binding.emptyChooseFolder.text = binding.chooseFolder.text
         binding.chooseFolder.setOnClickListener { chooseFolder.launch(null) }
+        binding.emptyChooseFolder.setOnClickListener { chooseFolder.launch(null) }
         binding.gridGames.apply {
             layoutManager = GridLayoutManager(
                 requireContext(),
@@ -218,7 +220,7 @@ class GamesFragment : Fragment() {
                         binding.swipeRefresh.isRefreshing = isReloading
                         binding.chooseFolder.isEnabled = !isReloading
                         if (!isReloading) setAdapter(gamesViewModel.games.value)
-                        else binding.noticeText.visibility = View.INVISIBLE
+                        else binding.emptyLibrary.visibility = View.GONE
                     }
                 }
             }
@@ -263,8 +265,10 @@ class GamesFragment : Fragment() {
         val visible = games.filter {
             (it.fileType == "Nintendo DS") == dsLibrary && (showSystem || !it.isSystemTitle)
         }
-        binding.noticeText.visibility =
-            if (visible.isEmpty() && !gamesViewModel.isReloading.value) View.VISIBLE else View.INVISIBLE
+        val empty = visible.isEmpty() && !gamesViewModel.isReloading.value
+        binding.emptyLibrary.visibility = if (empty) View.VISIBLE else View.GONE
+        binding.chooseFolder.visibility = if (empty) View.GONE else View.VISIBLE
+        binding.gridGames.visibility = if (empty) View.GONE else View.VISIBLE
         gameAdapter.submitList(visible)
     }
 
@@ -309,7 +313,7 @@ class GamesFragment : Fragment() {
         }
         binding.swipeRefresh.layoutParams = mlpSwipe
 
-        binding.noticeText.updatePadding(bottom = spacingNavigation)
+        binding.emptyLibrary.updatePadding(top = barInsets.top, bottom = barInsets.bottom + spacingNavigation)
 
         windowInsets
     }

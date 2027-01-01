@@ -20,7 +20,7 @@
     <string name="choose_ds">Choose Nintendo DS folder</string>
     <string name="choose_3ds">Choose Nintendo 3DS folder</string>
     <string name="library_access_failed">Unable to read this folder. Choose a folder you can access.</string>
-    <string name="empty_platform">No games found. Choose a folder above or reconnect your storage.</string>
+    <string name="empty_platform">Select the folder containing your games or reconnect your storage.</string>
     <string name="home_games">Applications</string>
     <string name="settings_description">Configure emulator settings</string>
     <string name="install_game_content">Install CIA file</string>
