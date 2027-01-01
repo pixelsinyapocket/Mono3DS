@@ -20,11 +20,14 @@ public:
     ~VertexLoader();
 
     void LoadVertex(PAddr base_address, u32 index, u32 vertex, AttributeBuffer& input,
-                    AttributeBuffer& input_default_attributes) const;
+                    const AttributeBuffer& input_default_attributes, const u8* ram = nullptr) const;
+
+    const u8* ResolveRam(PAddr base, u32 highest) const;
 
     template <typename T>
-    void LoadAttribute(PAddr source_addr, u32 attrib, AttributeBuffer& out) const {
-        const T* data = reinterpret_cast<const T*>(memory.GetPhysicalPointer(source_addr));
+    void LoadAttribute(PAddr source_addr, u32 attrib, AttributeBuffer& out, const u8* ram) const {
+        const T* data = reinterpret_cast<const T*>(
+            ram ? ram + (source_addr - Memory::FCRAM_PADDR) : memory.GetPhysicalPointer(source_addr));
         for (u32 comp = 0; comp < vertex_attribute_elements[attrib]; ++comp) {
             out[attrib][comp] = f24::FromFloat32(data[comp]);
         }

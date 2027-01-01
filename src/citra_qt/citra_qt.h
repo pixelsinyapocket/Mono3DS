@@ -351,6 +351,7 @@ private slots:
 private:
     Q_INVOKABLE void OnMoviePlaybackCompleted();
     void InitializeHandheld();
+    void ShowHandheldGuide(bool onboarding);
     bool RouteController();
     void ContinuePlaying();
     void ShowQuickMenu();
@@ -360,6 +361,7 @@ private:
     QAction* continue_action{};
     QLabel* performance_hud{};
     QLabel* library_prompt{};
+    QLabel* guide_controller{};
     bool quick_open{}, resume_pending{}, controls_requested{};
     u32 last_ui_keys{};
     int repeat_ticks{};

@@ -15,6 +15,13 @@
 #include "video_core/renderer_opengl/gl_vars.h"
 #endif
 #include "libretro.h"
+#include "h36s_trace.h"
+#ifdef MONO3DS_H36S
+#include "video_core/renderer_opengl/h36s_timing.h"
+#ifdef MONO3DS_H36S
+#include <dlfcn.h>
+#endif
+#endif
 
 #include "audio_core/libretro_input.h"
 #include "audio_core/libretro_sink.h"
@@ -55,9 +62,260 @@
 #include <streams/file_stream_transforms.h>
 #endif
 
+#ifdef MONO3DS_H36S
+#include <sched.h>
+#include <sys/resource.h>
+#include <time.h>
+
+namespace H36Timing {
+// Single-use test. Only enabled by the isolated D41 launcher.
+struct Isolation {
+    unsigned activated{}, clean{}, ref_lists{}, ref_batches{}, ref_vertices{};
+    double wall_times[8]{};
+    bool usable[8]{};
+    bool PreferCopy() const {
+        double baseline = 0, candidate = 0;
+        int wins = 0;
+        for (int i=2; i<=6; i+=2) {
+            if (!usable[i-1] || !usable[i] || !usable[i+1]) return false;
+            const double ref = (wall_times[i-1]+wall_times[i+1])*0.5;
+            wins += wall_times[i] < ref;
+            baseline += ref;
+            candidate += wall_times[i];
+        }
+        return wins>=2 && candidate < baseline*.98;
+    }
+    int step = -1;
+    unsigned frames{};
+
+    Clock::time_point start;
+    rusage thread{}, process{};
+    double draw{}, pica{}, batch{}, transfer{}, front{}, execute{}, compile{};
+    unsigned calls{}, commands{}, inputs{}, compiled{}, reads{};
+    int initial_cpu{};
+    void Reset() {
+        step = -1;
+        phase = 0;
+        frames = activated = clean = ref_lists = ref_batches = ref_vertices = 0;
+        requested = done = direct_gs = use_copy = false;
+        paths = {};
+    }
+    static double Cpu(const rusage& r) {
+        return (r.ru_utime.tv_sec + r.ru_stime.tv_sec) * 1000.0 +
+               (r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1000.0;
+    }
+    void Begin() {
+        if (done) return;
+        if (step < 0) {
+            if (!requested) return;
+            requested = false;
+            step = 0;
+        }
+        if (frames || done) return;
+        phase = sequence[step];
+        initial_cpu = sched_getcpu();
+        direct_gs = false;
+        paths = {};
+        CheckGL(0,glGetError);
+        lit_calls = direct_calls = 0;
+        lit_time = plain_time = {};
+        samples = {};
+        H36_TRACE("D41 start step=%d mode=%c cpu=%d direct=%d", step, phase, initial_cpu, int(direct_gs));
+        draw = pica = batch = transfer = front = execute = compile = 0;
+        calls = commands = inputs = compiled = reads = 0;
+        if (!step) glFinish();
+        getrusage(RUSAGE_THREAD, &thread);
+        getrusage(RUSAGE_SELF, &process);
+        start = Clock::now();
+    }
+    void End(const Timings& before) {
+        if (!phase) return;
+        CheckGL(5,glGetError);
+        const auto& t = times;
+        draw += t.draw.Ms()+t.index_zero.Ms()+t.index_base.Ms()-before.draw.Ms()-before.index_zero.Ms()-before.index_base.Ms();
+        pica += t.pica.Ms()-before.pica.Ms();
+        batch += t.batch.Ms()-before.batch.Ms();
+        transfer += t.display_transfer.Ms()+t.texture_copy.Ms()+t.fill_transfer.Ms()
+                  - before.display_transfer.Ms()-before.texture_copy.Ms()-before.fill_transfer.Ms();
+        front += t.frontend.Ms()-before.frontend.Ms();
+        execute += t.execute.Ms()-before.execute.Ms();
+        compile += t.stage_compile.Ms()+t.link.Ms()-before.stage_compile.Ms()-before.link.Ms();
+        compiled += t.stage_compile.count+t.link.count-before.stage_compile.count-before.link.count;
+        calls += t.batch.count-before.batch.count;
+        commands += t.pica.count-before.pica.count;
+        inputs += t.gpu_inputs-before.gpu_inputs;
+        reads += t.readbacks-before.readbacks;
+
+        if (++frames < (Warm() || !step ? 24u : 72u) && !paths.unsafe && !paths.errors) return;
+        const auto last = Clock::now();
+        glFinish(); // One tail sample per phase, never inside a draw.
+        const auto end = Clock::now();
+        rusage tr{}, pr{};
+        getrusage(RUSAGE_THREAD, &tr);
+        getrusage(RUSAGE_SELF, &pr);
+        const double wall = std::chrono::duration<double,std::milli>(end-start).count();
+        H36_TRACE("D41 result step=%d mode=%c frames=%u wall_ms=%.3f tail_ms=%.3f thread_ms=%.2f process_ms=%.2f voluntary=%ld involuntary=%ld cpu=%d/%d direct=%d",
+            step, phase, frames, wall, std::chrono::duration<double,std::milli>(end-last).count(),
+            Cpu(tr)-Cpu(thread),Cpu(pr)-Cpu(process),tr.ru_nvcsw-thread.ru_nvcsw,
+            tr.ru_nivcsw-thread.ru_nivcsw,initial_cpu,sched_getcpu(),int(direct_gs));
+        H36_TRACE("D41 work step=%d mode=%c lists=%u batches=%u vertices=%u readbacks=%u compile_link=%u/%.2f run=%.2f PICA=%.2f batch=%.2f draw=%.2f transfer=%.2f frontend=%.2f",
+            step, phase, commands,calls,inputs,reads,compiled,compile,execute,pica,batch,draw,transfer,front);
+        H36_TRACE("D41 sampled draws n=%u wall_us=%.2f thread_us=%.2f",
+            samples.count, samples.wall_ns/1000., samples.cpu_ns/1000.);
+        CheckGL(6,glGetError);
+        H36_TRACE("D41 audit mode=%c enums=%u sites=%x blits=%u eligible=%u hints=%u flips=%u conversions=%u",
+                  phase,paths.enums,paths.enum_sites,paths.blits,paths.eligible,paths.hints,paths.flips,paths.conversions);
+        const int s = Stage();
+        if (step == 1) {
+            ref_lists = commands;
+            ref_batches = calls;
+            ref_vertices = inputs;
+        }
+        const auto close = [](double a, double b) { return b && a >= b*.98 && a <= b*1.02; };
+        const bool matched = commands==ref_lists && close(calls,ref_batches) && close(inputs,ref_vertices);
+        const bool active = paths.Active() && paths.sso && !paths.fallback &&
+            (NoGeometry() ? !lit_calls : lit_calls>0) &&
+            (phase!='b' || (paths.copied && paths.copied==paths.blits)) &&
+            (phase!='s' || paths.drains);
+        const bool good = active && matched && !compiled && !paths.enums;
+        if (step < 8) {
+            wall_times[step] = wall;
+            usable[step] = good;
+        }
+        if (!Warm() && active) {
+            const unsigned bit = phase=='b' ? 1 : phase=='s' ? 2 : phase=='G' ? 3 : s==8 ? 4 : 0;
+            activated |= 1u << bit;
+            if (good) clean |= 1u << bit;
+        }
+        H36_TRACE("D41 test step=%d mode=%c valid=%d sso=%u fallback=%u copied=%u/%u drains=%u wait_ms=%.3f",
+                  step,phase,int(good),paths.sso,paths.fallback,paths.copied,paths.blits,paths.drains,paths.drain_ms);
+        H36_TRACE("D41 path=%d active=%d matched=%d unsafe=%d error=%u zero=%u fb=%u tex=%u vertex=%u indexed=%u prepared=%u withheld=%u discard=%u issued=%u noGS=%u minimal=%u full=%u lit=%u shown=%u hidden=%u transfers=%u",
+            s,int(active),int(matched),int(paths.unsafe),paths.errors,paths.zero,paths.fb,paths.tex,paths.vertex,paths.index,paths.prepared,paths.withheld,paths.discard,paths.issued,paths.no_gs,paths.minimal,paths.full,lit_calls,paths.shown,paths.hidden,paths.transfers);
+        H36_TRACE("D41 changes targets=%u pipelines=%u same_target_pipeline_textures=%u texture_changes=%u/%u applied_bindings=%u lit_ms=%.3f plain_ms=%.3f",
+            paths.targets,paths.pipelines,paths.adjacent,paths.tex_changes,paths.tex_requests,paths.bindings,lit_time.Ms(),plain_time.Ms());
+        frames = 0;
+        phase = 0;
+        if (paths.unsafe || paths.errors || !sequence[++step]) {
+            done = true;
+            use_copy = !paths.unsafe && !paths.errors && step>=8 && PreferCopy();
+            H36_TRACE("D41 end activated=%03x clean=%03x expected=01f unsafe=%d use_copy=%d",activated,clean,int(paths.unsafe),int(use_copy));
+        }
+        std::fflush(stderr);
+    }
+};
+static thread_local Isolation diagnostic;
+}
+#endif
+
 class CitraLibRetro {
 public:
+#ifdef MONO3DS_H36S
+    CitraLibRetro() : log_filter(Common::Log::Level::Warning) {}
+    std::chrono::steady_clock::time_point sample_start{};
+    unsigned samples = 0;
+    char hud[64]{};
+
+    void SamplePerformance(bool first) {
+        const auto now = std::chrono::steady_clock::now();
+        if (!first && now - sample_start < std::chrono::seconds(1))
+            return;
+        const double interval_ms = std::chrono::duration<double, std::milli>(now - sample_start).count();
+        sample_start = now;
+        const auto stats = Core::System::GetInstance().GetAndResetPerfStats();
+        const auto timing = H36Timing::times;
+        H36Timing::times = {};
+        if (first) {
+            samples = 0;
+            return; // Exclude context creation and shader warm-up from the first interval.
+        }
+        snprintf(hud, sizeof(hud), "%.1f FPS  |  %.0f%% speed", stats.game_fps,
+                 stats.emulation_speed * 100);
+        if (H36Timing::phase)
+            snprintf(hud, sizeof(hud), "D41 %d/19 %c %.1f FPS", H36Timing::diagnostic.step + 1, H36Timing::phase, stats.game_fps);
+        if (H36Timing::done)
+            snprintf(hud, sizeof(hud), "D41 %s %.1f FPS | %.0f%%", H36Timing::paths.unsafe ? "Readback" : H36Timing::paths.errors ? "Partial" : H36Timing::use_copy ? "Copy" : "Original",
+                     stats.game_fps, stats.emulation_speed * 100);
+        const bool shown = LibRetro::ShowPerformance(hud);
+        ++samples;
+        if (samples == 45)
+            H36Trace::MemorySnapshot("running");
+        if (samples <= 30 || samples % 5 == 0 || stats.time_vblank_interval > 0.25 ||
+            timing.shader.Ms() > 100) {
+            H36_TRACE("#%u %s vblank=%.1f frame=%.1fms gpu_cmd=%.1fms swap=%.1fms ipc=%.1fms other=%.1fms OSD=%d",
+                      samples, hud, stats.system_fps, stats.time_vblank_interval * 1000,
+                      stats.time_gpu * 1000, stats.time_swap * 1000, stats.time_hle_ipc * 1000,
+                      stats.time_remaining * 1000, shown);
+            H36_TRACE("GL interval totals ms: batches=%u total=%.2f texture=%.2f shader=%.2f maps=%u map=%.2f unmap=%.2f draws=%u draw=%.2f",
+                      timing.batch.count, timing.batch.Ms(), timing.texture.Ms(), timing.shader.Ms(),
+                      timing.map.count, timing.map.Ms(), timing.unmap.Ms(),
+                      timing.draw.count + timing.index_zero.count + timing.index_base.count,
+                      timing.draw.Ms() + timing.index_zero.Ms() + timing.index_base.Ms());
+            H36_TRACE("Submission ms/count: arrays=%.2f/%u zero=%.2f/%u base=%.2f/%u attrib_skips=%u/%u",
+                      timing.draw.Ms(), timing.draw.count, timing.index_zero.Ms(),
+                      timing.index_zero.count, timing.index_base.Ms(), timing.index_base.count,
+                      timing.attribute_skips, timing.attribute_requests);
+            H36_TRACE("D26 ms guest_run=%.2f switch=%.2f/%u skipped_jit=%u PICA=%.2f path_changes=%u surface_new=%u recycled=%u invalidations=%u",
+                      timing.execute.Ms(), timing.scheduler.Ms(), timing.scheduler.count, timing.avoided,
+                      timing.pica.Ms(), timing.path_changes, timing.created - timing.recycled,
+                      timing.recycled, timing.invalidations);
+            H36_TRACE("D26 ms prepare=%.2f compose=%.2f frontend=%.2f fence=%.2f/%u GPU_elapsed_sum=%.2f samples=%u disjoint=%u",
+                      timing.prepare.Ms(), timing.compose.Ms(), timing.frontend.Ms(), timing.fence.Ms(),
+                      timing.fence.count, timing.gpu_ms, timing.gpu_samples, timing.disjoint);
+            H36_TRACE("Wall interval ms=%.2f CPU vertex path ms=%.2f batches=%u inputs=%u",
+                      interval_ms, timing.cpu_vertices.Ms(), timing.cpu_vertices.count,
+                      timing.vertex_inputs);
+            H36_TRACE("Converted vertex reuse: %u/%u", timing.converted_hits, timing.indexed_inputs);
+            H36_TRACE("GPU vertex batches=%u inputs=%u", timing.gpu_batches, timing.gpu_inputs);
+            if (timing.routing_windows)
+                H36_TRACE("Hybrid windows=%u last_active=%u retained=%u", timing.routing_windows,
+                          timing.routing_active, timing.routing_known);
+            H36_TRACE("A53 assembly inputs=%u blocks=%u wait_ms=%.2f", timing.parallel_inputs,
+                      timing.assembly_wait.count, timing.assembly_wait.Ms());
+            H36_TRACE("A53 decode vertices/ms lane0=%u/%.2f lane1=%u/%.2f waits=%u wait_ms=%.2f",
+                      timing.decode[0].count, timing.decode[0].Ms(), timing.decode[1].count,
+                      timing.decode[1].Ms(), timing.decode_wait.count, timing.decode_wait.Ms());
+            H36_TRACE("Bindings: streams=%u slots=%u formats=%u | outside batch ms: "
+                      "vertex_setup=%.2f transfer=%.2f | nested compile=%.2f/%u",
+                      timing.stream_binds, timing.slot_binds, timing.format_changes,
+                      timing.stage_setup.Ms(), timing.display_transfer.Ms() + timing.texture_copy.Ms() + timing.fill_transfer.Ms(), timing.stage_compile.Ms(),
+                      timing.stage_compile.count);
+            if (timing.unmap.count)
+                H36_TRACE("Unmap ms/count: vertex=%.1f/%u index=%.1f/%u uniform=%.1f/%u lut=%.1f/%u "
+                          "vertex_wrap=%.1f/%u index_wrap=%.1f/%u uniform_wrap=%.1f/%u lut_wrap=%.1f/%u",
+                          timing.vertex.Ms(), timing.vertex.count, timing.index.Ms(), timing.index.count,
+                          timing.uniform.Ms(), timing.uniform.count, timing.lut.Ms(), timing.lut.count,
+                          timing.vertex_wrap.Ms(), timing.vertex_wrap.count,
+                          timing.index_wrap.Ms(), timing.index_wrap.count,
+                          timing.uniform_wrap.Ms(), timing.uniform_wrap.count,
+                          timing.lut_wrap.Ms(), timing.lut_wrap.count);
+            H36_TRACE("Reuse: identical sources=%u program hits=%u links=%u index hits=%u",
+                      timing.stage_reuse, timing.program_reuse, timing.link.count, timing.index_reuse);
+            H36_TRACE("Uniform reuse: blocks=%u uploads skipped=%u/%u history=%u", timing.uniform_hits,
+                      timing.uniform_skips, timing.uniform_requests, timing.history_hits);
+            H36_TRACE("Transfers ms/count: display=%.2f/%u copy=%.2f/%u fill=%.2f/%u | nested discard=%.2f/%u blit=%.2f/%u flipped=%u converted=%u",
+                      timing.display_transfer.Ms(), timing.display_transfer.count,
+                      timing.texture_copy.Ms(), timing.texture_copy.count,
+                      timing.fill_transfer.Ms(), timing.fill_transfer.count,
+                      timing.discard_hint.Ms(), timing.discard_hint.count,
+                      timing.display_blit.Ms(), timing.display_blit.count, timing.flipped, timing.converted);
+            H36_TRACE("Mesh sets: alternate=%u evicted=%u oversized=%u changed=%u",
+                      timing.mesh_alt, timing.mesh_evict, timing.mesh_oversize, timing.mesh_changed);
+            H36_TRACE("Mesh reuse: vertex=%u/%u index=%u/%u index_bytes_saved=%u full_vertex_hits=%u",
+                      timing.mesh_hits, timing.geometry_large, timing.mesh_index_hits,
+                      timing.mesh_index_checks, timing.mesh_index_bytes, timing.empty_reservations);
+            H36_TRACE("D16 reuse: geometry=%u/%u saved_bytes=%u oversized=%u tables=%u/%u "
+                      "source_bytes=%u lighting=%u fog=%u proc=%u",
+                      timing.geometry_hits, timing.geometry_checks, timing.geometry_bytes,
+                      timing.geometry_large, timing.table_hits, timing.table_checks,
+                      timing.table_bytes, timing.lighting_hits, timing.fog_hits, timing.proc_hits);
+            if (timing.shader.Ms() > 100 || timing.link.count)
+                H36_TRACE("Shader interval ms: binary=%.1f link=%.1f save=%.1f",
+                          timing.binary.Ms(), timing.link.Ms(), timing.save.Ms());
+        }
+    }
+#else
     CitraLibRetro() : log_filter(Common::Log::Level::Debug) {}
+#endif
 
     Common::Log::Filter log_filter;
     std::unique_ptr<EmuWindow_LibRetro> emu_window;
@@ -69,6 +327,9 @@ public:
 CitraLibRetro* emu_instance;
 
 void retro_init() {
+#ifdef MONO3DS_H36S
+    H36Trace::MemorySnapshot("core_entry");
+#endif
     emu_instance = new CitraLibRetro();
     Common::Log::LibRetroStart(LibRetro::GetLoggingBackend());
     Common::Log::SetGlobalFilter(emu_instance->log_filter);
@@ -91,6 +352,12 @@ void retro_init() {
 }
 
 void retro_deinit() {
+#ifdef MONO3DS_H36S
+    H36Timing::diagnostic.Reset();
+#endif
+#ifdef MONO3DS_H36S
+    H36Trace::End();
+#endif
     LOG_DEBUG(Frontend, "Shutting down core...");
     if (Core::System::GetInstance().IsPoweredOn()) {
         Core::System::GetInstance().Shutdown();
@@ -123,12 +390,20 @@ static void UpdateSettings() {
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B, "B"},
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "A"},
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "L"},
+#ifdef MONO3DS_H36S
+        {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2, "Toggle lower screen"},
+#else
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2, "ZL"},
+#endif
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "R"},
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2, "ZR"},
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Start"},
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Select"},
+#ifdef MONO3DS_H36S
+        {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3, "ZL"},
+#else
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3, "Home/Swap screens"},
+#endif
         {0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3, "Touch Screen Touch"},
         {0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X,
          "Circle Pad X"},
@@ -185,13 +460,21 @@ static void UpdateSettings() {
         "button:2,joystick:0,engine:libretro";
     // Citra: ZL = RETRO_DEVICE_ID_JOYPAD_L2 (12)
     Settings::values.current_input_profile.buttons[Settings::NativeButton::Values::ZL] =
+#ifdef MONO3DS_H36S
+        "button:14,joystick:0,engine:libretro";
+#else
         "button:12,joystick:0,engine:libretro";
+#endif
     // Citra: ZR = RETRO_DEVICE_ID_JOYPAD_R2 (13)
     Settings::values.current_input_profile.buttons[Settings::NativeButton::Values::ZR] =
         "button:13,joystick:0,engine:libretro";
     // Citra: HOME = RETRO_DEVICE_ID_JOYPAD_L3 (as per above bindings) (14)
     Settings::values.current_input_profile.buttons[Settings::NativeButton::Values::Home] =
+#ifdef MONO3DS_H36S
+        "";
+#else
         "button:14,joystick:0,engine:libretro";
+#endif
 
     // Circle Pad
     Settings::values.current_input_profile.analogs[0] = "axis:0,joystick:0,engine:libretro";
@@ -215,7 +498,70 @@ static void UpdateSettings() {
 /**
  * libretro callback; Called every game tick.
  */
+#ifdef MONO3DS_H36S
+static void* load_opengl_func(const char* name);
+#ifdef MONO3DS_H36S
+// Sample one core frame every 16 calls. Never wait for a result or report utilisation.
+static struct H36Elapsed {
+    static constexpr GLenum elapsed=0x88BF, disjoint=0x8FBB, available=0x8867, result=0x8866;
+    void (*gen)(GLsizei, GLuint*){};
+    void (*remove)(GLsizei, const GLuint*){};
+    void (*begin)(GLenum, GLuint){};
+    void (*end)(GLenum){};
+    void (*read)(GLuint, GLenum, GLuint*){};
+    void (*read64)(GLuint, GLenum, GLuint64*){};
+    GLuint id{};
+    unsigned frame{};
+    bool pending{}, active{};
+    void Setup() {
+        *this = {};
+        if (!emu_instance->hw_render.get_proc_address || !glGetStringi) return;
+        GLint n{};
+        glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+        for (GLint i=0;i<n;++i) {
+            auto s = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS,i));
+            if (!s || std::string_view{s} != "GL_EXT_disjoint_timer_query") continue;
+            gen = reinterpret_cast<decltype(gen)>(load_opengl_func("glGenQueriesEXT"));
+            remove = reinterpret_cast<decltype(remove)>(load_opengl_func("glDeleteQueriesEXT"));
+            begin = reinterpret_cast<decltype(begin)>(load_opengl_func("glBeginQueryEXT"));
+            end = reinterpret_cast<decltype(end)>(load_opengl_func("glEndQueryEXT"));
+            read = reinterpret_cast<decltype(read)>(load_opengl_func("glGetQueryObjectuivEXT"));
+            read64 = reinterpret_cast<decltype(read64)>(load_opengl_func("glGetQueryObjectui64vEXT"));
+            if (gen && remove && begin && end && read && read64) gen(1,&id);
+            break;
+        }
+        H36_TRACE("EXT_disjoint_timer_query enabled=%d", int(id!=0));
+    }
+    void Start() {
+        if (!id || (++frame % 16)) return;
+        if (pending) {
+            GLuint ready{};
+            read(id,available,&ready);
+            if (!ready) return;
+            GLuint64 ns{};
+            read64(id,result,&ns);
+            GLint lost{};
+            glGetIntegerv(disjoint,&lost);
+            auto& t=H36Timing::times;
+            if (lost) ++t.disjoint;
+            else { t.gpu_ms += double(ns)/1e6; ++t.gpu_samples; }
+            pending=false;
+        }
+        begin(elapsed,id);
+        active=true;
+    }
+    void Finish() {
+        if (active) { end(elapsed); active=false; pending=true; }
+    }
+} h36_elapsed;
+#endif
+
+#endif
 void retro_run() {
+#ifdef MONO3DS_H36S
+    const bool first_frame = emu_instance->first_run_loop && emu_instance->game_loaded;
+    if (first_frame) H36_TRACE("First retro_run");
+#endif
     if (!emu_instance->game_loaded) {
         // Game failed to load (e.g. encrypted ROM, bad path).
         // Present an empty frame so RetroArch doesn't hang.
@@ -241,7 +587,11 @@ void retro_run() {
     static bool screen_swap_button_state = false;
     static bool screens_swapped = false;
     bool screen_swap_btn =
+#ifdef MONO3DS_H36S
+        false;
+#else
         !!LibRetro::CheckInput(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3);
+#endif
     if (screen_swap_btn != screen_swap_button_state) {
         if (LibRetro::settings.swap_screen_mode == "Toggle") {
             if (!screen_swap_button_state)
@@ -283,8 +633,20 @@ void retro_run() {
     if (emu_instance->first_run_loop) {
         emu_instance->first_run_loop = false;
         Core::System::GetInstance().RegisterCoreLoopThreadId();
+        H36_TRACE("Entering emulation loop");
     }
 
+#ifdef MONO3DS_H36S
+    if (H36Timing::requested && LibRetro::GetSaveDir().find("/d41-isolated/saves") == std::string::npos) {
+        H36_TRACE("D41 refused: save path is not isolated");
+        H36Timing::requested = false;
+    }
+    H36Timing::diagnostic.Begin();
+    H36Timing::CheckGL(1,glGetError);
+    std::optional<H36Timing::Timings> before41;
+    if (H36Timing::phase) before41.emplace(H36Timing::times);
+    h36_elapsed.Start();
+#endif
     while (!emu_instance->emu_window->HasSubmittedFrame()) {
         auto result = Core::System::GetInstance().RunLoop();
 
@@ -314,6 +676,15 @@ void retro_run() {
             LibRetro::DisplayMessage(msg.c_str());
         }
     }
+#ifdef MONO3DS_H36S
+    h36_elapsed.Finish();
+    if (before41) H36Timing::diagnostic.End(*before41);
+    if (first_frame) {
+        H36_TRACE("First frame submitted");
+        H36Trace::End();
+    }
+    emu_instance->SamplePerformance(first_frame);
+#endif
 }
 
 static void setup_memory_maps() {
@@ -379,9 +750,14 @@ static void setup_memory_maps() {
 }
 
 static bool do_load_game() {
+    H36_TRACE("System::Load begin");
+#ifdef MONO3DS_H36S
+    H36Trace::MemorySnapshot("pre_load");
+#endif
     const Core::System::ResultStatus load_result{
         Core::System::GetInstance().Load(*emu_instance->emu_window, LibRetro::settings.file_path)};
 
+    H36_TRACE("System::Load result=%d", static_cast<int>(load_result));
     switch (load_result) {
     case Core::System::ResultStatus::Success:
         break; // Expected case
@@ -416,25 +792,42 @@ static bool do_load_game() {
 
     u64 program_id{};
     Core::System::GetInstance().GetAppLoader().ReadProgramId(program_id);
+    H36_TRACE("Guest cores=%u ARM64 JIT=%d HW shaders=%d shader JIT=%d disk cache=%d",
+              Core::System::GetInstance().GetNumCores(), Settings::values.use_cpu_jit.GetValue(),
+              Settings::values.use_hw_shader.GetValue(), Settings::values.use_shader_jit.GetValue(),
+              Settings::values.use_disk_shader_cache.GetValue());
     Core::System::GetInstance().GPU().ApplyPerProgramSettings(program_id);
 
     if (Settings::values.use_disk_shader_cache) {
+        H36_TRACE("Disk resource load begin");
         Core::System::GetInstance().GPU().Renderer().Rasterizer()->LoadDefaultDiskResources(
             false, nullptr);
+        H36_TRACE("Disk resource load complete");
     }
 
+    H36_TRACE("Setting up memory maps");
     setup_memory_maps();
+    H36_TRACE("Memory maps ready");
+#ifdef MONO3DS_H36S
+    H36Trace::MemorySnapshot("loaded");
+#endif
 
     return true;
 }
 
 #ifdef ENABLE_OPENGL
 static void* load_opengl_func(const char* name) {
-    return (void*)emu_instance->hw_render.get_proc_address(name);
+    void* fn = (void*)emu_instance->hw_render.get_proc_address(name);
+#ifdef MONO3DS_H36S
+    if (!fn || !strcmp(name, "glGetString") || !strcmp(name, "glGetStringi"))
+        H36_TRACE("GL lookup %s=%p", name, fn);
+#endif
+    return fn;
 }
 #endif
 
 static void context_reset() {
+    H36_TRACE("context_reset entered");
     LOG_DEBUG(Frontend, "context_reset");
 
     switch (Settings::values.graphics_api.GetValue()) {
@@ -450,11 +843,13 @@ static void context_reset() {
         OpenGL::GLES = false;
 #endif
         // Check to see if the frontend provides us with OpenGL symbols
+        H36_TRACE("GL symbol loading, frontend resolver=%d", emu_instance->hw_render.get_proc_address != nullptr);
         if (emu_instance->hw_render.get_proc_address != nullptr) {
             bool loaded = Settings::values.use_gles
                               ? gladLoadGLES2Loader((GLADloadproc)load_opengl_func)
                               : gladLoadGLLoader((GLADloadproc)load_opengl_func);
 
+            H36_TRACE("GL loader result=%d", loaded);
             if (!loaded) {
                 LOG_CRITICAL(Frontend, "Glad failed to load (frontend-provided symbols)!");
                 return;
@@ -466,6 +861,28 @@ static void context_reset() {
                 return;
             }
         }
+#ifdef MONO3DS_H36S
+        if (OpenGL::GLES) {
+            h36_elapsed.Setup();
+            H36_TRACE("GLES %s GLSL %s",glGetString(GL_VERSION),glGetString(GL_SHADING_LANGUAGE_VERSION));
+            GLint n{};
+            glGetIntegerv(GL_NUM_EXTENSIONS,&n);
+            if (glGetStringi) {
+                std::fprintf(stderr,"[Mono3DS D41] GL extensions:");
+                for (int i=0;i<n;++i) {
+                    if (auto* ext=glGetStringi(GL_EXTENSIONS,i)) std::fprintf(stderr," %s",ext);
+                }
+                std::fputc('\n',stderr);
+            }
+            auto current=reinterpret_cast<void*(*)()>(dlsym(RTLD_DEFAULT,"eglGetCurrentDisplay"));
+            auto query=reinterpret_cast<const char*(*)(void*,int)>(dlsym(RTLD_DEFAULT,"eglQueryString"));
+            if (current && query && current()) {
+                for (int k: {0x3053,0x3054,0x3055}) {
+                    if (auto* value=query(current(),k)) H36_TRACE("EGL %x %s",k,value);
+                }
+            } else H36_TRACE("EGL metadata unavailable");
+        }
+#endif
         break;
 #endif
 #ifdef ENABLE_VULKAN
@@ -478,10 +895,13 @@ static void context_reset() {
         break;
     }
 
+    H36_TRACE("Creating window context");
     emu_instance->emu_window->CreateContext();
+    H36_TRACE("Window context ready");
 
     if (!emu_instance->game_loaded) {
         emu_instance->game_loaded = do_load_game();
+        H36_TRACE("context_reset game_loaded=%d", emu_instance->game_loaded);
     } else {
         // Game is already loaded, just recreate the renderer for the new GL context
         if (Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::OpenGL) {
@@ -491,6 +911,11 @@ static void context_reset() {
 }
 
 static void context_destroy() {
+#ifdef MONO3DS_H36S
+    h36_elapsed.Finish();
+    if (h36_elapsed.id) h36_elapsed.remove(1,&h36_elapsed.id);
+    h36_elapsed = {};
+#endif
     LOG_DEBUG(Frontend, "context_destroy");
     if (emu_instance->game_loaded &&
         Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::OpenGL) {
@@ -501,6 +926,9 @@ static void context_destroy() {
 }
 
 void retro_reset() {
+#ifdef MONO3DS_H36S
+    H36Timing::diagnostic.Reset();
+#endif
     LOG_DEBUG(Frontend, "retro_reset");
     Core::System::GetInstance().Shutdown();
     emu_instance->game_loaded = do_load_game();
@@ -511,6 +939,9 @@ void retro_reset() {
  * libretro callback; Called when a game is to be loaded.
  */
 bool retro_load_game(const struct retro_game_info* info) {
+#ifdef MONO3DS_H36S
+    H36Trace::Begin();
+#endif
     LOG_INFO(Frontend, "Starting Azahar RetroArch game...");
 
 #if CITRA_ARCH(x86_64) && CITRA_HAS_SSE42
@@ -574,7 +1005,13 @@ bool retro_load_game(const struct retro_game_info* info) {
     case Settings::GraphicsAPI::OpenGL: {
 #ifdef ENABLE_OPENGL
         LOG_INFO(Frontend, "Using OpenGL hw renderer");
+#ifdef MONO3DS_H36S
+        // RetroArch 1.21 gl_sdl has no bind_hw_render callback. Its GL driver
+        // calls that callback unconditionally when shared contexts are requested.
+        H36_TRACE("H36S: using frontend GLES context without sharing");
+#else
         LibRetro::SetHWSharedContext();
+#endif
 #if defined(USING_GLES)
         emu_instance->hw_render.context_type = RETRO_HW_CONTEXT_OPENGLES3;
         emu_instance->hw_render.version_major = 3;
@@ -638,11 +1075,15 @@ bool retro_load_game(const struct retro_game_info* info) {
     uint64_t quirks =
         RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE | RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE;
     LibRetro::SetSerializationQuirks(quirks);
+    H36_TRACE("Returning to RetroArch for video setup");
 
     return true;
 }
 
 void retro_unload_game() {
+#ifdef MONO3DS_H36S
+    H36Timing::diagnostic.Reset();
+#endif
     LOG_DEBUG(Frontend, "Unloading game...");
     Core::System::GetInstance().Shutdown();
 }

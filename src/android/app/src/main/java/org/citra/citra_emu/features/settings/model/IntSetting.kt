@@ -45,6 +45,7 @@ enum class IntSetting(
     MONO_POSITION("mono_position", CitraSettings.SECTION_LAYOUT, 0),
     MONO_OPACITY("mono_opacity", CitraSettings.SECTION_LAYOUT, 100),
     MONO_MENU_SCALE("mono_menu_scale", CitraSettings.SECTION_LAYOUT, 100),
+    MONO_PEEK_HOLD("mono_peek_hold", CitraSettings.SECTION_LAYOUT, 0),
     MONO_PEEK("mono_peek", CitraSettings.SECTION_LAYOUT, 1),
     MONO_CURSOR("mono_cursor", CitraSettings.SECTION_LAYOUT, 1),
     MONO_PRESS("mono_press", CitraSettings.SECTION_LAYOUT, 0),

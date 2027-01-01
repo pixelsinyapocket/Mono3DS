@@ -5,6 +5,7 @@
 #ifdef ENABLE_OPENGL
 #include <glad/glad.h>
 #endif
+#include "video_core/renderer_opengl/h36s_timing.h"
 #include <libretro.h>
 
 #include "audio_core/audio_types.h"
@@ -47,7 +48,9 @@ void ResetGLState() {
     glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ONE, GL_ZERO);
     glBlendColor(0, 0, 0, 0);
 
+#ifndef USING_GLES
     glDisable(GL_COLOR_LOGIC_OP);
+#endif
 
     glDisable(GL_DITHER);
 
@@ -69,6 +72,13 @@ void EmuWindow_LibRetro::SwapBuffers() {
     if (suppressPresentation)
         return;
     submittedFrame = true;
+#ifdef MONO3DS_H36S
+    if (H36Timing::Hide()) {
+        ++H36Timing::paths.hidden;
+        return;
+    }
+    if (H36Timing::phase) ++H36Timing::paths.shown;
+#endif
 
     switch (Settings::values.graphics_api.GetValue()) {
     case Settings::GraphicsAPI::OpenGL: {
@@ -243,6 +253,13 @@ LayoutGeometry ComputeLayoutGeometry() {
     bool swapped = Settings::values.swap_screen.GetValue();
 
     switch (Settings::values.layout_option.GetValue()) {
+#ifdef MONO3DS_H36S
+    case Settings::LayoutOption::Mono3DS:
+        emulated_pointer = false; // Shared Mono3DS HID routing owns the right stick.
+        baseX = 640;
+        baseY = 480;
+        break;
+#endif
     case Settings::LayoutOption::SingleScreen:
         if (swapped) { // Bottom screen visible
             baseX = Core::kScreenBottomWidth;
@@ -264,6 +281,11 @@ LayoutGeometry ComputeLayoutGeometry() {
             baseY = Core::kScreenTopHeight;
         }
 
+#ifdef MONO3DS_H36S
+        // The alternate LargeScreen layout needs at most 480 lines on this panel.
+        baseX *= 2;
+        baseY *= 2;
+#else
         if (scaling < 4) {
             // Unfortunately, to get this aspect ratio correct (and have non-blurry 1x scaling),
             //  we have to have a pretty large buffer for the minimum ratio.
@@ -273,6 +295,7 @@ LayoutGeometry ComputeLayoutGeometry() {
             baseX *= scaling;
             baseY *= scaling;
         }
+#endif
         break;
     case Settings::LayoutOption::SideScreen:
         baseX = Core::kScreenBottomWidth + Core::kScreenTopWidth;
@@ -297,6 +320,10 @@ void EmuWindow_LibRetro::UpdateLayout() {
     unsigned baseX = geom.width;
     unsigned baseY = geom.height;
     enableEmulatedPointer = geom.emulated_pointer;
+#ifdef MONO3DS_H36S
+    if (context_ready && enableEmulatedPointer && !tracker)
+        tracker = std::make_unique<LibRetro::Input::MouseTracker>();
+#endif
 
     // Update Libretro with our status
     struct retro_system_av_info info{};
@@ -331,16 +358,27 @@ bool EmuWindow_LibRetro::HasSubmittedFrame() {
 }
 
 void EmuWindow_LibRetro::CreateContext() {
+#ifdef MONO3DS_H36S
+    context_ready = true;
+    if (enableEmulatedPointer)
+#endif
     tracker = std::make_unique<LibRetro::Input::MouseTracker>();
 
     doCleanFrame = true;
 }
 
 void EmuWindow_LibRetro::DestroyContext() {
+#ifdef MONO3DS_H36S
+    context_ready = false;
+#endif
     tracker = nullptr;
 }
 
 Frontend::EmuWindow::CursorInfo EmuWindow_LibRetro::GetCursorInfo() const {
+#ifdef MONO3DS_H36S
+    if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::Mono3DS)
+        return Frontend::EmuWindow::GetCursorInfo();
+#endif
     if (enableEmulatedPointer && tracker) {
         return tracker->GetCursorInfo();
     }

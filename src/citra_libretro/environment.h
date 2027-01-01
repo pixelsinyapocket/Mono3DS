@@ -117,6 +117,9 @@ bool Shutdown();
 
 /// Displays the specified message to the screen.
 bool DisplayMessage(const char* sg);
+#ifdef MONO3DS_H36S
+bool ShowPerformance(const char* text);
+#endif
 
 /// Sets serialization quirks for the core.
 bool SetSerializationQuirks(uint64_t quirks);

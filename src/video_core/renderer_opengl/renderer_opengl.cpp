@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "video_core/renderer_opengl/h36s_timing.h"
 #include "video_core/mono_menu.h"
 #include "common/logging/log.h"
 #include "common/microprofile.h"
@@ -94,6 +95,9 @@ RendererOpenGL::~RendererOpenGL() {
 }
 
 void RendererOpenGL::SwapBuffers() {
+#ifdef MONO3DS_H36S
+    H36Timing::CheckGL(2,glGetError);
+#endif
     system.perf_stats->StartSwap();
     // Maintain the rasterizer's state as a priority
     OpenGLState prev_state = OpenGLState::GetCurState();
@@ -101,11 +105,31 @@ void RendererOpenGL::SwapBuffers() {
 
     render_window.SetupFramebuffer();
 
+#ifdef MONO3DS_H36S
+    // Diagnostic only. Never skip PICA commands, guest copies, or frontend callbacks.
+    static const bool forced = std::getenv("MONO3DS_DIAG_NO_COMPOSE") != nullptr;
+    const bool bypass = forced || H36Timing::Hide();
+    if (!bypass || settings.screenshot_requested.load()) {
+        H36_TIME(prepare);
+        PrepareRendertarget();
+    }
+#else
     PrepareRendertarget();
+#endif
     RenderScreenshot();
 #ifdef HAVE_LIBRETRO
+#ifdef MONO3DS_H36S
+    if (!bypass) {
+        H36_TIME(compose);
+        DrawScreens(render_window.GetFramebufferLayout(), false);
+    }
+    H36Timing::CheckGL(3,glGetError);
+    { H36_TIME(frontend); render_window.SwapBuffers(); }
+    H36Timing::CheckGL(4,glGetError);
+#else
     DrawScreens(render_window.GetFramebufferLayout(), false);
     render_window.SwapBuffers();
+#endif
 #else
 
     const bool present_to_screen = !Settings::values.use_skip_duplicate_frames.GetValue() ||
@@ -162,6 +186,7 @@ void RendererOpenGL::LimitFramesAheadOfGpu() {
     const GLsync game_frame_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     glFlush();
     if (previous_game_frame_fence) {
+        H36_TIME(fence);
         glClientWaitSync(previous_game_frame_fence, 0, GL_TIMEOUT_IGNORED);
         glDeleteSync(previous_game_frame_fence);
     }
@@ -204,12 +229,37 @@ void RendererOpenGL::RenderScreenshot() {
 void RendererOpenGL::PrepareRendertarget() {
     const auto& framebuffer_config = pica.regs.framebuffer_config;
     const auto& regs_lcd = pica.regs_lcd;
+#ifdef MONO3DS_H36S
+    // The libretro window has a single presentation target. Match DrawTopScreen
+    // and DrawBottomScreen, leaving emulated framebuffer writes untouched.
+    const auto& view = render_window.GetFramebufferLayout();
+    const bool mono = view.render_3d_mode == Settings::StereoRenderOption::Off &&
+                      !settings.screenshot_requested.load();
+    const auto eye = static_cast<u32>(Settings::values.mono_render_option.GetValue());
+#endif
     for (u32 i = 0; i < 3; i++) {
+#ifdef MONO3DS_H36S
+        if (mono && (i == 2 ? !view.bottom_screen_enabled || view.mono_panel != Mono3DS::Panel::Full
+                            : !view.top_screen_enabled || i != eye))
+            continue;
+#endif
         const u32 fb_id = i == 2 ? 1 : 0;
         const auto& framebuffer = framebuffer_config[fb_id];
         auto& texture = screen_infos[i].texture;
 
         const auto color_fill = fb_id == 0 ? regs_lcd.color_fill_top : regs_lcd.color_fill_bottom;
+#ifdef MONO3DS_H36S
+        // Track the actual 1x1 fill allocation so it is reused and resized on exit.
+        const u32 width = color_fill.is_enabled ? 1u : framebuffer.width.Value();
+        const u32 height = color_fill.is_enabled ? 1u : framebuffer.height.Value();
+        const auto format = color_fill.is_enabled ? Pica::PixelFormat::RGB8 : framebuffer.color_format.Value();
+        if (texture.width != width || texture.height != height || texture.format != format) {
+            ConfigureFramebufferTexture(texture, framebuffer, color_fill);
+            texture.width = width;
+            texture.height = height;
+            texture.format = format;
+        }
+#else
         if (color_fill.is_enabled) {
             // Resize the texture to let it be reconfigured
             texture.width = 1;
@@ -220,6 +270,7 @@ void RendererOpenGL::PrepareRendertarget() {
             texture.format != framebuffer.color_format) {
             ConfigureFramebufferTexture(texture, framebuffer, color_fill);
         }
+#endif
         LoadFBToScreenInfo(framebuffer, screen_infos[i], i == 1, color_fill);
     }
 }
@@ -312,9 +363,14 @@ void RendererOpenGL::LoadFBToScreenInfo(const Pica::FramebufferConfig& framebuff
         screen_info.display_texture = screen_info.texture.resource.handle;
         screen_info.display_texcoords = Common::Rectangle<f32>(0.f, 0.f, 1.f, 1.f);
 
-        rasterizer.FlushRegion(framebuffer_addr, framebuffer.stride * framebuffer.height);
-
-        u8* framebuffer_data = system.Memory().GetPhysicalPointer(framebuffer_addr);
+        u8* framebuffer_data = nullptr;
+#ifdef MONO3DS_H36S
+        if (!color_fill.is_enabled)
+#endif
+        {
+            rasterizer.FlushRegion(framebuffer_addr, framebuffer.stride * framebuffer.height);
+            framebuffer_data = system.Memory().GetPhysicalPointer(framebuffer_addr);
+        }
 
         if (color_fill.is_enabled) {
             memcpy(fill_pixel, color_fill.AsVector().AsArray(), sizeof(fill_pixel));
@@ -540,8 +596,8 @@ void RendererOpenGL::ConfigureFramebufferTexture(TextureInfo& texture,
  * rotation.
  */
 void RendererOpenGL::DrawSingleScreen(const ScreenInfo& screen_info, float x, float y, float w,
-                                      float h, Layout::DisplayOrientation orientation, bool minimap) {
-    const auto texcoords = minimap ? Layout::FramebufferLayout::MapUV(screen_info.display_texcoords)
+                                      float h, Layout::DisplayOrientation orientation, const Layout::FramebufferLayout* bottom) {
+    const auto texcoords = bottom ? bottom->BottomUV(screen_info.display_texcoords)
                                    : screen_info.display_texcoords;
 
     std::array<ScreenRectVertex, 4> vertices;
@@ -872,14 +928,21 @@ void RendererOpenGL::DrawBottomScreen(const Layout::FramebufferLayout& layout,
 
             }
             if (menu_image->Update(layout.mono_panel)) {
-                menu_screen.texture.width = menu_image->width;
-                menu_screen.texture.height = menu_image->height;
+                const bool resize = menu_screen.texture.width != static_cast<u32>(menu_image->width) ||
+                                    menu_screen.texture.height != static_cast<u32>(menu_image->height);
                 state.texture_units[0].texture_2d = menu_screen.display_texture;
                 state.Apply();
                 glActiveTexture(GL_TEXTURE0);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, menu_screen.texture.width,
-                             menu_screen.texture.height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                             menu_image->pixels.data());
+                if (resize) {
+                    menu_screen.texture.width = menu_image->width;
+                    menu_screen.texture.height = menu_image->height;
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, menu_image->width, menu_image->height,
+                                 0, GL_RGBA, GL_UNSIGNED_BYTE, menu_image->pixels.data());
+                } else {
+                    // The command and move panels normally share the same dimensions.
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, menu_image->width, menu_image->height,
+                                    GL_RGBA, GL_UNSIGNED_BYTE, menu_image->pixels.data());
+                }
             }
             glUniform1i(uniform_layer, 2);
             DrawSingleScreen(menu_screen, bottom_screen_left, bottom_screen_top,
@@ -888,7 +951,7 @@ void RendererOpenGL::DrawBottomScreen(const Layout::FramebufferLayout& layout,
             return;
         }
         DrawSingleScreen(screen_infos[2], bottom_screen_left, bottom_screen_top,
-                         bottom_screen_width, bottom_screen_height, orientation, layout.minimap);
+                         bottom_screen_width, bottom_screen_height, orientation, &layout);
         break;
     }
     case Settings::StereoRenderOption::SideBySide: // Bottom screen is identical on both sides

@@ -4,6 +4,10 @@
 
 #include <array>
 #include <csignal>
+#ifdef MONO3DS_H36S
+#include <cstdlib>
+#include <new>
+#endif
 #include <cstring>
 #include <boost/serialization/array.hpp>
 #include <boost/serialization/binary_object.hpp>
@@ -102,7 +106,19 @@ class MemorySystem::Impl {
 public:
     // Visual Studio would try to allocate these on compile time
     // if they are std::array which would exceed the memory limit.
+#ifdef MONO3DS_H36S
+    // Keep the full zero-initialized backing range for address translation and
+    // save states. glibc can satisfy large calloc requests with demand-zero pages.
+    static auto AllocateFcram() -> std::unique_ptr<u8[], decltype(&std::free)> {
+        auto* bytes = static_cast<u8*>(std::calloc(Memory::FCRAM_N3DS_SIZE, sizeof(u8)));
+        if (!bytes)
+            throw std::bad_alloc{};
+        return {bytes, &std::free};
+    }
+    std::unique_ptr<u8[], decltype(&std::free)> fcram = AllocateFcram();
+#else
     std::unique_ptr<u8[]> fcram = std::make_unique<u8[]>(Memory::FCRAM_N3DS_SIZE);
+#endif
     std::unique_ptr<u8[]> vram = std::make_unique<u8[]>(Memory::VRAM_SIZE);
     std::unique_ptr<u8[]> n3ds_extra_ram = std::make_unique<u8[]>(Memory::N3DS_EXTRA_RAM_SIZE);
     std::unique_ptr<u8[]> dsp_ram = std::make_unique<u8[]>(Memory::DSP_RAM_SIZE);
@@ -411,6 +427,9 @@ void MemorySystem::serialize(Archive& ar, const unsigned int file_version) {
 SERIALIZE_IMPL(MemorySystem)
 
 void MemorySystem::SetCurrentPageTable(std::shared_ptr<PageTable> page_table) {
+#ifdef MONO3DS_H36S
+    if (impl->current_page_table == page_table) return;
+#endif
     impl->current_page_table = page_table;
 }
 

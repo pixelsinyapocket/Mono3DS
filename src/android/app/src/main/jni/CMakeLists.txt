@@ -1,3 +1,8 @@
+if(ANDROID_ABI STREQUAL "arm64-v8a" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/arm64-v8a/libmelondsds.so")
+    add_library(monods SHARED mono_ds.cpp)
+    target_link_libraries(monods PRIVATE android jnigraphics dl)
+endif()
+
 add_library(citra-android SHARED
     android_common/android_common.cpp
     android_common/android_common.h

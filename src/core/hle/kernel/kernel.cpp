@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "video_core/renderer_opengl/h36s_timing.h"
 #include <boost/serialization/shared_ptr.hpp>
 #include <boost/serialization/unordered_map.hpp>
 #include <boost/serialization/vector.hpp>
@@ -97,7 +98,13 @@ void KernelSystem::SetCPUs(std::vector<std::shared_ptr<Core::ARM_Interface>> cpu
 }
 
 void KernelSystem::SetRunningCPU(Core::ARM_Interface* cpu) {
+    H36_TIME(scheduler);
+    // Azahar #3013, GPL-3.0-or-later. Still update the timer and per-core page table.
+#ifdef MONO3DS_H36S
+    if (current_process && stored_processes[current_cpu->GetID()] != current_process) {
+#else
     if (current_process) {
+#endif
         stored_processes[current_cpu->GetID()] = current_process;
     }
     current_cpu = cpu;

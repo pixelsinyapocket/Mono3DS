@@ -3,6 +3,8 @@
 // Refer to the misc/licenses/gplv2.txt file included.
 
 #include <algorithm>
+#include <cstring>
+#include <map>
 #include <mutex>
 #include <set>
 #include <span>
@@ -17,11 +19,19 @@
 #include "video_core/renderer_opengl/gl_resource_manager.h"
 #include "video_core/renderer_opengl/gl_shader_disk_cache.h"
 #include "video_core/renderer_opengl/gl_shader_manager.h"
+#include "h36s_timing.h"
+#ifdef MONO3DS_H36S
+#include "h36_prepare.h"
+
+#endif
 #include "video_core/renderer_opengl/gl_state.h"
 #include "video_core/shader/generator/glsl_fs_shader_gen.h"
 #include "video_core/shader/generator/glsl_shader_gen.h"
 #include "video_core/shader/generator/profile.h"
 
+#ifdef MONO3DS_H36S
+#include "h36_pipeline_trial.h"
+#endif
 using namespace Pica::Shader::Generator;
 using Pica::Shader::FSConfig;
 
@@ -111,6 +121,7 @@ public:
     }
 
     void Create(const char* source, GLenum type) {
+        H36_TIME(stage_compile);
         if (shader_or_program.index() == 0) {
             std::get<OGLShader>(shader_or_program).Create(source, type);
         } else {
@@ -119,6 +130,13 @@ public:
             OGLProgram& program = std::get<OGLProgram>(shader_or_program);
             program.Create(true, std::array{shader.handle});
         }
+#ifdef MONO3DS_H36S
+        const auto ms = std::chrono::duration<double, std::milli>(
+            H36Timing::Clock::now() - time_stage_compile.start).count();
+        std::fprintf(stderr, "[Mono3DS D41] compile stage=%s handle=%u bytes=%zu ms=%.1f\n",
+                         type == GL_VERTEX_SHADER ? "VS" : type == GL_FRAGMENT_SHADER ? "FS" : "GS",
+                         GetHandle(), std::strlen(source), ms);
+#endif
     }
 
     GLuint GetHandle() const {
@@ -158,10 +176,44 @@ public:
     explicit ShaderCache(bool separable_) : separable{separable_} {}
     ~ShaderCache() = default;
 
+#ifdef MONO3DS_H36S
+    GLuint FindStage(u64 key) const {
+        auto it = handles.find(key);
+        return it == handles.end() ? 0 : it->second;
+    }
+#endif
     template <typename... Args>
     std::tuple<u64, GLuint, std::optional<std::string>> Get(const KeyConfigType& config,
                                                             Args&&... args) {
-        auto [iter, new_shader] = shaders.emplace(config.Hash(), OGLShaderStage{separable});
+#ifdef MONO3DS_H36S
+        if (!separable && !Settings::values.use_disk_shader_cache) {
+            const auto key = config.Hash();
+            if (const auto hit = handles.find(key); hit != handles.end())
+                return {key, hit->second, std::nullopt};
+            auto source = CodeGenerator(config, args...);
+            const auto fingerprint = Common::ComputeHash64(source.data(), source.size());
+            GLuint handle;
+            if (const auto hit = sources.find(source); hit != sources.end()) {
+                handle = hit->second;
+                ++H36Timing::times.stage_reuse;
+            } else {
+                auto& stage = shaders.try_emplace(key, false).first->second;
+                stage.Create(source.c_str(), ShaderType);
+                handle = stage.GetHandle();
+                // Cap the secondary lookup. Stage ownership stays in shaders.
+                if (handle && source.size() <= source_budget) {
+                    source_budget -= source.size();
+                    sources.emplace(std::move(source), handle);
+                }
+            }
+            std::fprintf(stderr, "[Mono3DS D41] %s key=%zx source=%zx handle=%u\n",
+                         ShaderType == GL_FRAGMENT_SHADER ? "FS" : "GS", size_t(key),
+                         size_t(fingerprint), handle);
+            handles.emplace(key, handle);
+            return {key, handle, std::nullopt};
+        }
+#endif
+        auto [iter, new_shader] = shaders.try_emplace(config.Hash(), separable);
         OGLShaderStage& cached_shader = iter->second;
         std::optional<std::string> result{};
         if (new_shader) {
@@ -184,6 +236,11 @@ public:
 private:
     bool separable;
     std::unordered_map<u64, OGLShaderStage> shaders;
+#ifdef MONO3DS_H36S
+    std::unordered_map<u64, GLuint> handles;
+    std::unordered_map<std::string, GLuint> sources;
+    std::size_t source_budget = 1024 * 1024;
+#endif
 };
 
 // This is a cache designed for shaders translated from PICA shaders. The first cache matches the
@@ -211,13 +268,17 @@ public:
                 return {0, 0, std::nullopt};
             }
 
-            auto [iter, new_shader] =
-                shader_cache.emplace(program.Hash(), OGLShaderStage{separable});
+            const auto fingerprint = program.Hash();
+            auto [iter, new_shader] = shader_cache.try_emplace(fingerprint, separable);
             OGLShaderStage& cached_shader = iter->second;
             if (new_shader) {
                 result = std::move(program);
                 cached_shader.Create((*result).c_str(), ShaderType);
             }
+#ifdef MONO3DS_H36S
+            std::fprintf(stderr, "[Mono3DS D41] VS key=%zx source=%zx handle=%u\n",
+                         key_hash, size_t(fingerprint), cached_shader.GetHandle());
+#endif
             shader_map[key_hash] = &cached_shader;
             return {key_hash, cached_shader.GetHandle(), std::move(result)};
         }
@@ -265,6 +326,9 @@ public:
         : separable(separable), programmable_vertex_shaders(separable),
           trivial_vertex_shader(driver, separable), fixed_geometry_shaders(separable),
           fragment_shaders(separable), disk_cache(title_id, separable) {
+#ifdef MONO3DS_H36S
+        if (!separable && !Settings::values.use_disk_shader_cache) trial.Start();
+#endif
         if (separable) {
             pipeline.Create();
         }
@@ -323,11 +387,27 @@ public:
     TrivialVertexShader trivial_vertex_shader;
 
     FixedGeometryShaders fixed_geometry_shaders;
+#ifdef MONO3DS_H36S
+    FixedGeometryShaders direct_geometry_shaders{false};
+    OGLShaderStage diagnostic_fragment{false};
+#endif
 
     FragmentShaders fragment_shaders;
     std::unordered_map<u64, OGLProgram> program_cache;
+#ifdef MONO3DS_H36S
+    H36PipelineTrial trial;
+    ShaderDumpsMap pending_programs;
+    // Key by the actual live stage objects, independent of emulated register hashes.
+    std::map<std::array<GLuint, 3>, OGLProgram> linked;
+    std::array<GLuint, 3> last_stages{};
+    GLuint last_program{};
+    std::set<GLenum> binary_formats;
+#endif
     OGLPipeline pipeline;
     ShaderDiskCache disk_cache;
+#ifdef MONO3DS_H36S
+    H36Preparation preparation;
+#endif
 
     Pica::Shader::Generator::ExtraVSConfig CalcExtraConfig(
         const Pica::Shader::Generator::PicaVSConfig& config, bool accurate_mul) {
@@ -355,11 +435,71 @@ ShaderProgramManager::ShaderProgramManager(Frontend::EmuWindow& emu_window_, con
 
 ShaderProgramManager::~ShaderProgramManager() = default;
 
+#ifdef MONO3DS_H36S
+std::optional<bool> ShaderProgramManager::PrepareHybrid(const Pica::RegsInternal& regs,
+                                                       Pica::ShaderSetup& setup, bool accurate_mul) {
+    auto& queue = impl->preparation;
+    if (impl->separable || Settings::values.use_disk_shader_cache || !queue.Start())
+        return std::nullopt;
+    const GLuint fs = impl->fragment_shaders.FindStage(FSConfig{regs}.Hash());
+    if (!fs) return false; // CPU path creates the real fragment stage on first use.
+    const PicaVSConfig vs{regs, setup};
+    const bool lit = !regs.lighting.disable;
+    const u64 v = vs.Hash(), g = lit ? PicaFixedGSConfig{regs}.Hash() : 0;
+    for (unsigned i=0; i<queue.count; ++i) {
+        auto& e = queue.entries[i];
+        if (e.vs != v || e.fs != fs || e.gs != g || e.lighting != lit) continue;
+        if (!e.ready || !e.linked) return false;
+        if (e.program.handle) {
+            const std::array stages{e.vertex, e.geometry, fs};
+            auto& dest = impl->linked[stages];
+            if (!dest.handle) std::swap(dest.handle, e.program.handle);
+            else e.program.Release();
+        }
+        impl->current.vs = e.vertex;
+        impl->current.gs = e.geometry;
+        impl->current.vs_hash = v;
+        impl->current.gs_hash = g;
+        return true;
+    }
+    if (queue.count == queue.entries.size() || (queue.pending && !queue.pending->ready))
+        return false;
+    auto& e = queue.entries[queue.count++];
+    e.vs = v;
+    e.gs = g;
+    e.fs = fs;
+    e.lighting = lit;
+    e.vsource = GLSL::GenerateVertexShader(setup, vs, impl->CalcExtraConfig(vs, accurate_mul));
+    if (e.vsource.empty()) return false;
+    if (lit) {
+        ExtraFixedGSConfig extra{.use_clip_planes = driver.HasClipCullDistance(),
+                                .separable_shader = false};
+        e.gsource = GLSL::GenerateFixedGeometryShader(PicaFixedGSConfig{regs}, extra);
+    }
+    for (unsigned i=0; i+1<queue.count; ++i) {
+        const auto& old = queue.entries[i];
+        if (!old.linked) continue;
+        if (old.vsource == e.vsource) e.vertex = old.vertex;
+        if (lit && old.gsource == e.gsource) e.geometry = old.geometry;
+    }
+    queue.Submit(e);
+    return false;
+}
+#endif
+
 bool ShaderProgramManager::UseProgrammableVertexShader(const Pica::RegsInternal& regs,
                                                        Pica::ShaderSetup& setup,
                                                        bool accurate_mul) {
 
     PicaVSConfig config{regs, setup};
+#ifdef MONO3DS_H36S
+    // Request the existing VS variant that writes gl_Position and final varyings.
+    // This modifies only the shader cache key, never the guest registers.
+    if (H36Timing::NoGeometry() && !config.state.lighting_disable) {
+        config.state.lighting_disable = true;
+        ++H36Timing::paths.no_gs;
+    }
+#endif
     ExtraVSConfig extra = impl->CalcExtraConfig(config, accurate_mul);
 
     auto [hash, handle, result] = impl->programmable_vertex_shaders.Get(config, extra, setup);
@@ -369,7 +509,7 @@ bool ShaderProgramManager::UseProgrammableVertexShader(const Pica::RegsInternal&
     impl->current.vs_hash = hash;
 
     // Save VS to the disk cache if its a new shader
-    if (result) {
+    if (result && Settings::values.use_disk_shader_cache) {
         auto& disk_cache = impl->disk_cache;
         const auto& program_code = setup.GetProgramCode();
         const auto& swizzle_data = setup.GetSwizzleData();
@@ -396,7 +536,15 @@ void ShaderProgramManager::UseFixedGeometryShader(const Pica::RegsInternal& regs
         .separable_shader = impl->separable,
     };
 
+#ifdef MONO3DS_H36S
+    H36Timing::direct_stage = H36Timing::direct_gs && !impl->separable &&
+        !Settings::values.use_disk_shader_cache &&
+        gs_config.state.gs_output_attributes_count == gs_config.state.vs_output_attributes_count;
+    auto& cache = H36Timing::direct_stage ? impl->direct_geometry_shaders : impl->fixed_geometry_shaders;
+    auto [hash, handle, _] = cache.Get(gs_config, extra);
+#else
     auto [hash, handle, _] = impl->fixed_geometry_shaders.Get(gs_config, extra);
+#endif
     impl->current.gs = handle;
     impl->current.gs_hash = hash;
 }
@@ -408,12 +556,28 @@ void ShaderProgramManager::UseTrivialGeometryShader() {
 
 void ShaderProgramManager::UseFragmentShader(const Pica::RegsInternal& regs,
                                              const Pica::Shader::UserConfig& user) {
+#ifdef MONO3DS_H36S
+    if (H36Timing::Minimal() && !impl->separable && !Settings::values.use_disk_shader_cache) {
+        auto& minimal = impl->diagnostic_fragment;
+        if (!minimal.GetHandle()) {
+            minimal.Create("precision highp float; layout(location=0) out vec4 probe_color;"
+                           "void main(){probe_color=vec4(0.25,0.5,0.75,1.0);}", GL_FRAGMENT_SHADER);
+        }
+        if (minimal.GetHandle()) {
+            impl->current.fs = minimal.GetHandle();
+            impl->current.fs_hash = 0;
+            ++H36Timing::paths.minimal;
+            return;
+        }
+        ++H36Timing::paths.errors;
+    }
+#endif
     const FSConfig fs_config{regs};
     auto [hash, handle, result] = impl->fragment_shaders.Get(fs_config, user, impl->profile);
     impl->current.fs = handle;
     impl->current.fs_hash = hash;
     // Save FS to the disk cache if its a new shader
-    if (result) {
+    if (result && Settings::values.use_disk_shader_cache) {
         auto& disk_cache = impl->disk_cache;
         u64 unique_identifier = GetUniqueIdentifier(regs, {});
         ShaderDiskCacheRaw raw{unique_identifier, ProgramType::FS, regs, {}};
@@ -423,6 +587,9 @@ void ShaderProgramManager::UseFragmentShader(const Pica::RegsInternal& regs,
 }
 
 void ShaderProgramManager::ApplyTo(OpenGLState& state, bool accurate_mul) {
+#ifdef MONO3DS_H36S
+    H36Timing::lit_stage = impl->current.gs != 0;
+#endif
     if (impl->separable) {
         if (driver.HasBug(DriverBug::ShaderStageChangeFreeze)) {
             glUseProgramStages(
@@ -436,13 +603,58 @@ void ShaderProgramManager::ApplyTo(OpenGLState& state, bool accurate_mul) {
         state.draw.shader_program = 0;
         state.draw.program_pipeline = impl->pipeline.handle;
     } else {
+#ifdef MONO3DS_H36S
+        if (!Settings::values.use_disk_shader_cache) {
+            const std::array stages{impl->current.vs, impl->current.gs, impl->current.fs};
+            if (impl->trial.Apply(stages,state)) {
+                ++H36Timing::times.program_reuse;
+                return;
+            }
+            if (impl->last_program && stages == impl->last_stages) {
+                state.draw.shader_program = impl->last_program;
+                ++H36Timing::times.program_reuse;
+                return;
+            }
+            auto& program = impl->linked[stages];
+            if (!program.handle) {
+                H36_TIME(link);
+                program.Create(false, stages);
+                const auto ms = std::chrono::duration<double, std::milli>(
+                    H36Timing::Clock::now() - time_link.start).count();
+                std::fprintf(stderr, "[Mono3DS D41] link vs=%u gs=%u fs=%u ms=%.1f\n",
+                                 stages[0], stages[1], stages[2], ms);
+            } else {
+                ++H36Timing::times.program_reuse;
+            }
+            impl->last_stages = stages;
+            impl->last_program = program.handle;
+            state.draw.shader_program = program.handle;
+            return;
+        }
+#endif
         const u64 unique_identifier = impl->current.GetConfigHash();
         OGLProgram& cached_program = impl->program_cache[unique_identifier];
+#ifdef MONO3DS_H36S
+        if (!cached_program.handle && !impl->pending_programs.empty()) {
+            auto entry = impl->pending_programs.extract(unique_identifier);
+            if (!entry.empty()) {
+                H36_TIME(binary);
+                auto program = GeneratePrecompiledProgram(entry.mapped(), impl->binary_formats, false);
+                std::swap(cached_program.handle, program.handle);
+            }
+        }
+#endif
         if (cached_program.handle == 0) {
-            cached_program.Create(false,
-                                  std::array{impl->current.vs, impl->current.gs, impl->current.fs});
-            auto& disk_cache = impl->disk_cache;
-            disk_cache.SaveDumpToFile(unique_identifier, cached_program.handle, accurate_mul);
+            {
+                H36_TIME(link);
+                cached_program.Create(false,
+                                      std::array{impl->current.vs, impl->current.gs, impl->current.fs});
+            }
+            if (Settings::values.use_disk_shader_cache) {
+                H36_TIME(save);
+                auto& disk_cache = impl->disk_cache;
+                disk_cache.SaveDumpToFile(unique_identifier, cached_program.handle, accurate_mul);
+            }
         }
         state.draw.shader_program = cached_program.handle;
     }
@@ -471,6 +683,21 @@ void ShaderProgramManager::LoadDiskCache(const std::atomic_bool& stop_loading,
     }
 
     std::set<GLenum> supported_formats = GetSupportedFormats();
+#ifdef MONO3DS_H36S
+    // GLES uses linked programs. Keep the compact binaries until their first
+    // actual use, then release them. A rejected binary falls back to normal linking.
+    if (!impl->separable) {
+        std::erase_if(dumps, [&](const auto& entry) {
+            const auto it = decompiled.find(entry.first);
+            return it == decompiled.end() || it->second.sanitize_mul != accurate_mul ||
+                   !supported_formats.contains(entry.second.binary_format);
+        });
+        impl->pending_programs = std::move(dumps);
+        impl->binary_formats = std::move(supported_formats);
+        LOG_WARNING(Render_OpenGL, "H36S deferred {} cached programs", impl->pending_programs.size());
+        return;
+    }
+#endif
 
     // Track if precompiled cache was altered during loading to know if we have to serialize the
     // virtual precompiled cache file back to the hard drive

@@ -3,6 +3,9 @@
 // Refer to the LICENSE.txt file included.
 
 #include <cstring>
+#include "video_core/renderer_opengl/h36s_timing.h"
+#include "h36s_trace.h"
+#include <cstdlib>
 
 #include "audio_core/audio_types.h"
 #include "audio_core/libretro_sink.h"
@@ -27,6 +30,10 @@ static retro_audio_sample_batch_t audio_batch_cb;
 static retro_environment_t environ_cb;
 static retro_input_poll_t input_poll_cb;
 static retro_input_state_t input_state_cb;
+#ifdef MONO3DS_H36S
+static bool use_pad_mask;
+static uint16_t pad_mask;
+#endif
 static retro_hw_get_current_framebuffer_t framebuffer_cb;
 
 } // namespace
@@ -51,7 +58,24 @@ bool SetHWSharedContext() {
 }
 
 void PollInput() {
-    return input_poll_cb();
+    input_poll_cb();
+#ifdef MONO3DS_H36S
+    static const bool isolated = std::getenv("MONO3DS_D41_ISOLATED") != nullptr;
+    if (isolated && !H36Timing::done && !H36Timing::phase &&
+        input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L) &&
+        input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R))
+        H36Timing::requested = true;
+    if (use_pad_mask) {
+        const auto previous = pad_mask;
+        pad_mask = static_cast<uint16_t>(
+            input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK));
+        constexpr unsigned confirm = 1u << RETRO_DEVICE_ID_JOYPAD_A;
+        constexpr unsigned start = 1u << RETRO_DEVICE_ID_JOYPAD_START;
+        if ((previous ^ pad_mask) & (confirm | start))
+            fprintf(stderr, "[Mono3DS D41] Frontend A=%d Start=%d\n",
+                    !!(pad_mask & confirm), !!(pad_mask & start));
+    }
+#endif
 }
 
 bool GetSensorInterface(struct retro_sensor_interface* sensor_interface) {
@@ -166,6 +190,14 @@ bool Shutdown() {
 }
 
 /// Displays the specified message to the screen.
+#ifdef MONO3DS_H36S
+bool ShowPerformance(const char* text) {
+    retro_message_ext status{text, 15000, 0, RETRO_LOG_INFO, RETRO_MESSAGE_TARGET_OSD,
+                             RETRO_MESSAGE_TYPE_STATUS, -1};
+    return environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &status);
+}
+#endif
+
 bool DisplayMessage(const char* sg) {
     retro_message msg;
     msg.msg = sg;
@@ -217,7 +249,25 @@ retro_log_printf_t GetLoggingBackend() {
 }
 
 int16_t CheckInput(unsigned port, unsigned device, unsigned index, unsigned id) {
-    return input_state_cb(port, device, index, id);
+#ifdef MONO3DS_H36S
+    if ((H36Timing::requested || H36Timing::phase) && device == RETRO_DEVICE_JOYPAD &&
+        (id == RETRO_DEVICE_ID_JOYPAD_L || id == RETRO_DEVICE_ID_JOYPAD_R)) return 0;
+    if (use_pad_mask && port == 0 && device == RETRO_DEVICE_JOYPAD && index == 0 && id < 16)
+        return (pad_mask >> id) & 1;
+#endif
+    const auto value = input_state_cb(port, device, index, id);
+#ifdef MONO3DS_H36S
+    if (!use_pad_mask && port == 0 && device == RETRO_DEVICE_JOYPAD && index == 0 &&
+        (id == RETRO_DEVICE_ID_JOYPAD_A || id == RETRO_DEVICE_ID_JOYPAD_START)) {
+        const unsigned bit = 1u << id;
+        if (((pad_mask & bit) != 0) != (value > 0)) {
+            pad_mask ^= bit;
+            fprintf(stderr, "[Mono3DS D41] Frontend %s=%d\n",
+                    id == RETRO_DEVICE_ID_JOYPAD_A ? "A" : "Start", value > 0);
+        }
+    }
+#endif
+    return value;
 }
 
 #ifdef HAVE_LIBRETRO_VFS
@@ -235,6 +285,10 @@ bool CanUseJIT() {
 #endif
 
 void OnConfigureEnvironment() {
+#ifdef MONO3DS_H36S
+    pad_mask = 0;
+    use_pad_mask = environ_cb(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS, nullptr);
+#endif
 #ifdef HAVE_LIBRETRO_VFS
     struct retro_vfs_interface_info vfs_iface_info{1, nullptr};
     SetVFSCallback(&vfs_iface_info);
@@ -266,8 +320,13 @@ uintptr_t GetFramebuffer() {
 
 void retro_get_system_info(struct retro_system_info* info) {
     memset(info, 0, sizeof(*info));
+#ifdef MONO3DS_H36S
+    info->library_name = "Mono3DS";
+    info->library_version = "0.9.10.6 H36S Lite D41 A53";
+#else
     info->library_name = "Azahar";
     info->library_version = Common::g_build_fullname;
+#endif
     info->need_fullpath = true;
     info->valid_extensions = "3ds|3dsx|app|axf|bcci|bcxi|cci|cxi|elf|z3dsx|zcci|zcxi";
 }
@@ -292,6 +351,9 @@ void retro_set_video_refresh(retro_video_refresh_t cb) {
     LibRetro::video_cb = cb;
 }
 void retro_set_environment(retro_environment_t cb) {
+#ifdef MONO3DS_H36S
+    H36Trace::ResidentSnapshot("frontend_core_mapped");
+#endif
     LibRetro::environ_cb = cb;
     LibRetro::OnConfigureEnvironment();
 }
@@ -312,7 +374,13 @@ void retro_get_system_av_info(struct retro_system_av_info* info) {
     info->geometry.base_width = geom.width;
     info->geometry.base_height = geom.height;
     // Max must cover the largest possible layout (SideScreen at 10x = 7200).
+#ifdef MONO3DS_H36S
+    // RetroArch rounds the largest dimension up to a square power-of-two target.
+    info->geometry.max_width = 960;
+    info->geometry.max_height = 480;
+#else
     info->geometry.max_width = (Core::kScreenBottomWidth + Core::kScreenTopWidth) * 10;
     info->geometry.max_height = (Core::kScreenTopHeight + Core::kScreenBottomHeight) * 10;
+#endif
     info->geometry.aspect_ratio = (float)geom.width / (float)geom.height;
 }

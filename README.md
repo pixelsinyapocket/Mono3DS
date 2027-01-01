@@ -1,74 +1,60 @@
 # Mono3DS
 
-**Pre-alpha · v0.3.0-alpha**
+**One screen. No routine manual switching.**
 
-**A controller-first Nintendo 3DS emulator for one screen.** Developed by **Pixels inya pocket** for Android ARM64 and Windows x64.
+Mono3DS is an independent, open-source Nintendo DS and Nintendo 3DS emulator for handhelds and PCs by [Pixels inya pocket](https://www.youtube.com/channel/UCplJuNEomItigpReYohKoiQ). It builds on Azahar and melonDS DS. It is unaffiliated with their maintainers, Nintendo, Game Freak or The Pokémon Company.
 
-**[Download for Android](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.3.0-alpha/Mono3DS-v0.3.0-alpha-Android-arm64.apk)** (ARM64) · **[Download for Windows](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.3.0-alpha/Mono3DS-v0.3.0-alpha-Windows-x64.zip)** (x64 portable)
+## Public preview · v0.4.0-preview
 
-[Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.3.0-alpha) · [Report a bug or request a feature](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Build from source](#build-from-source)
+**[Download Windows x64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/Mono3DS-v0.4.0-preview-Windows-x64.zip)** · **[Download Android ARM64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/Mono3DS-v0.4.0-preview-Android-arm64.apk)**
 
-Mono3DS is an independent fork of [Azahar](https://github.com/azahar-emu/azahar). It is unaffiliated with Azahar, Nintendo, Game Freak and The Pokémon Company.
+[Checksums](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/SHA256SUMS.txt) · [Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.4.0-preview) · [Report an issue](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Build from source](#build-from-source)
 
-## What's in this build
+This is an early preview. Keep backups of in-game saves. Some scenes still need both original screens or manual recovery.
 
-- Use the existing library with a controller, open game properties or choose **Continue Playing** to launch your last game normally. Loading a save state is a separate action.
-- Open the emulator quick menu for save states, settings and an optional performance display. Android uses the in-game drawer.
-- Set each game's layout to Automatic, Primary only, Overlay or Original dual screen. Adjust overlay position, size, opacity and native menu scale. Automatic mode can retain both screens when the game needs them.
-- On supported Pokémon Y and Alpha Sapphire builds, use the native pause and battle menus with live move names, types and PP. Optional move details show base power and accuracy where available. Bag and party screens use compact overlays in battle and centred overlays from the pause menu.
-- Alpha Sapphire has an **experimental AreaNav minimap**. Enable it in the game's layout settings in Automatic mode. Use quick-peek for the full touch interface.
+## How it plays
 
-## Controller shortcuts
+Automatic presentation keeps the active screen prominent. Recognised interactions can use controller-driven menus or the complete original touch interface. Both screens remain available when the game needs them or the layout is uncertain. Emulation compatibility and single-screen enhancements are separate.
 
-| Action | Default with a compatible controller |
+| Games | Preview coverage |
 | --- | --- |
-| Browse the library | D-pad, A to launch, X for properties, Y for Continue Playing |
-| Emulator quick menu | R3 (right stick click), F12 on Windows or Back on Android |
-| Quick-peek | Hold L3 (left stick click) |
-| Touch and drag while peeking | Move the right stick and hold the button mapped to 3DS R (normally RB) |
-| Native Pokémon menus | X to open the pause menu, D-pad or left stick to navigate, A to confirm, B to return |
+| Pokémon Y and Alpha Sapphire | Enhanced 3DS menus, live moves and PP, contextual Bag and party screens on recognised revisions. AreaNav minimap is experimental. |
+| Pokémon Sun | Experimental battle and move menus, prompts and original interfaces. Some transitions still fall back. |
+| Pokémon Platinum | Experimental single-screen DS play. Windows has native battle actions with original moves and party overlays. Android uses original DS battle controls. |
+| Pokémon HeartGold, White and White 2 | Partial DS recognition. Introductory and battle coverage varies by title. |
+| Ocarina of Time 3D | Experimental 3DS presentation with original interfaces. |
+| Other games and revisions | General layouts. No verified dedicated support for Pokémon X, Omega Ruby or the other Alola games. |
 
-Existing mappings can take priority. On Android, free L3 and R3 from other assignments to use the defaults, and map the right stick to C-Stick. Choose another **Hold to peek** button in the game's layout settings or assign the quick menu in controller hotkeys. Use **Swap Screens** or Windows **F9** for manual access. On Android, **Overlay Options → Virtual Controller → Auto** hides virtual buttons when a physical controller is available.
+[External presentation profiles](profiles/README.md) adjust compatible 3DS layouts. They do not add new game logic.
 
-## Compatibility
+## Controls
 
-**Full gameplay acceptance of VS0.4–VS0.6 is pending on both platforms.** This prerelease is for community testing. Back up your saves before updating.
-
-| Platform | Verification |
-| --- | --- |
-| Android 10+ ARM64 | The signed RC1 parity APK was installed on the AYANEO Pocket AIR Mini. Storage access and configuration loading were checked. Pokémon Y gameplay testing was on earlier builds. |
-| Windows x64 | Portable VS0.6 build with Xbox-compatible controller support. Earlier builds were playtested with Pokémon Y. |
-
-The [native menu profiles](src/core/frontend/mono_profile.h) check specific unpatched Pokémon Y (`0004000000055E00`) and Alpha Sapphire (`000400000011C500`) executables. Native labels are English. Alpha Sapphire's pause menu targets the early five-option layout. Other revisions and later events may require manual screen access.
-
-**Pokémon X and Omega Ruby profile validation is deferred.** A game can run in the emulator without native menu support. Other titles use general layouts and manual controls.
-
-The reused binaries show **0.6.0-rc1** on Android and **0.2.4-alpha** in Windows file properties. Use the published SHA-256 checksums to identify this release.
+- **L3** toggles the original touch interface. Configurable hold mode is available for 3DS. **R3** opens the emulator menu.
+- Use the right stick for the virtual cursor when available. Press or hold **RB** for 3DS touch or drag, or **RT** for DS. Existing mappings can take priority.
+- On Windows, use **Tab** to reveal the DS touchscreen and **Esc** for DS options. Use **F12** for the 3DS quick menu. Android Back opens in-game options.
 
 ## Install
 
-Download the asset for your platform from [Releases](https://github.com/pixelsinyapocket/Mono3DS/releases) and compare its SHA-256 hash with **SHA256SUMS.txt**. In PowerShell, use `Get-FileHash .\filename -Algorithm SHA256`. Supply your own lawfully obtained game files. No games, firmware or console keys are included.
+Download the package and compare its SHA-256 hash with the checksums above. In PowerShell use `Get-FileHash .\filename -Algorithm SHA256`. Supply your own lawfully obtained, compatible games. No games, Nintendo firmware dumps or console keys are included.
 
-### Android ARM64
+**Windows x64** — Extract the entire ZIP to a short writable path such as `C:\Mono3DS`. Keep the empty **user** directory, DLLs and plugins next to **Mono3DS.exe**. Back up the whole user directory before upgrading. Open your game or add a library directory. Keep DS filenames unique because DS saves use the filename under `user/nds`.
 
-1. **Early testers:** the public signing key differs from the development key. Back up your entire emulator user directory and verify your backup before uninstalling the development app. Android cannot install the public APK over that build. A fresh install may require remapping controls and granting permissions again.
-2. Open the APK and allow installation from your chosen file manager if prompted. Choose a dedicated writable user directory, separate from other emulators, and select your games folder.
-3. Select **Use this folder** and **Allow** to grant access to the chosen user directory. Start in landscape with **Mono3DS (Experimental)**, stereo off, Vulkan and 1× resolution.
+**Android ARM64** — Open the APK and allow installation from your file manager if prompted. Update a compatible release installation in place. If Android rejects the signature, stop and back up your data before making changes. Do not uninstall to troubleshoot. Keep the existing user directory or choose a dedicated writable folder and grant access. Choose a game folder containing your DS and 3DS files, then refresh the library. DS saves are private to this app. A separate DS test app does not share them.
 
-### Windows x64
-
-Extract the whole ZIP to a short, writable folder such as `C:\Mono3DS`. Long paths can prevent Windows from creating save directories. When moving an installation, move the entire folder with Mono3DS closed. Keep the empty **user** folder, plugins and DLLs beside **Mono3DS.exe**. Run the executable and open your game. Select **Mono3DS (Experimental)** in the screen layouts and turn stereoscopic 3D off. Back up **user** before replacing a portable installation.
+For 3DS single-screen play, select **Mono3DS (Experimental)** with stereo off. Daijishō player integration is not verified. Launch from the Mono3DS library.
 
 ## Build from source
 
 Use Git with recursive submodules. GitHub’s automatic source ZIP omits the dependency checkouts. Use a short path without spaces on Windows.
 
 ~~~sh
-git clone --branch v0.3.0-alpha --recurse-submodules https://github.com/pixelsinyapocket/Mono3DS.git
+git clone --branch v0.4.0-preview --recurse-submodules https://github.com/pixelsinyapocket/Mono3DS.git
 cd Mono3DS
 ~~~
 
 For an existing checkout, run `git submodule update --init --recursive` after checking out the tag.
+
+**DS backend** — Use the [melonDS DS 1.4.0 release](https://github.com/JesseTG/melonds-ds/releases/tag/v1.4.0). Check the archive digests in [third-party notices](THIRD_PARTY.md). For Windows, place the win32-x86_64 Release archive's `melondsds_libretro.dll` beside the executable. For Android, **before configuring CMake**, copy the Android Release archive's ARM64 `melondsds_libretro_android.so` to `src/android/app/src/main/jniLibs/arm64-v8a/libmelondsds.so`. Include the upstream licence bundle when distributing either library.
 
 **Android** uses JDK 17 or a compatible newer JDK, Android SDK 37.0, build tools 35.0.0, NDK 27.3.13750724 and SDK CMake 3.31.6. Set `ANDROID_HOME` to the SDK. From `src/android` run `gradlew.bat :app:assembleVanillaRelease` on Windows or `./gradlew :app:assembleVanillaRelease` on Unix. Find the APK in `app/build/outputs/apk/vanilla/release/`. Local builds use a development key unless you supply your own signing configuration.
 

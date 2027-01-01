@@ -5,6 +5,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include "video_core/rasterizer_interface.h"
 
 namespace Frontend {
@@ -41,6 +42,9 @@ public:
     void LoadDiskCache(const std::atomic_bool& stop_loading,
                        const VideoCore::DiskResourceLoadCallback& callback, bool accurate_mul);
 
+#ifdef MONO3DS_H36S
+    std::optional<bool> PrepareHybrid(const Pica::RegsInternal&, Pica::ShaderSetup&, bool);
+#endif
     bool UseProgrammableVertexShader(const Pica::RegsInternal& config, Pica::ShaderSetup& setup,
                                      bool accurate_mul);
 

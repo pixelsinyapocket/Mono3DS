@@ -219,6 +219,9 @@ Frontend::EmuWindow::CursorInfo MouseTracker::GetCursorInfo() {
 #ifdef ENABLE_OPENGL
 // OpenGL-specific cursor renderer implementation
 OpenGLCursorRenderer::OpenGLCursorRenderer() {
+#ifdef MONO3DS_H36S
+    fprintf(stderr, "[Mono3DS D41] Creating cursor GL resources\n");
+#endif
     // Could potentially also use Citra's built-in shaders, if they can be
     //  wrangled to cooperate.
 
@@ -256,6 +259,9 @@ OpenGLCursorRenderer::OpenGLCursorRenderer() {
     glBindBuffer(GL_ARRAY_BUFFER, vbo.handle);
 
     shader.Create(vertex.c_str(), fragment.c_str());
+#ifdef MONO3DS_H36S
+    fprintf(stderr, "[Mono3DS D41] Cursor shader created\n");
+#endif
 
     auto positionVariable = (GLuint)glGetAttribLocation(shader.handle, "position");
     glEnableVertexAttribArray(positionVariable);

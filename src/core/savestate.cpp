@@ -13,6 +13,8 @@
 #include "common/swap.h"
 #include "common/zstd_compression.h"
 #include "core/core.h"
+#include "core/core_timing.h"
+#include "core/frontend/mono_capture.h"
 #include "core/loader/loader.h"
 #include "core/movie.h"
 #include "core/savestate.h"
@@ -116,6 +118,10 @@ std::vector<SaveStateInfo> ListSaveStates(u64 program_id, u64 movie_id) {
     return result;
 }
 
+bool SaveStateExists(u64 program_id, u64 movie_id, u32 slot) {
+    return FileUtil::Exists(GetSaveStatePath(program_id, movie_id, slot));
+}
+
 SaveStateInfo GetSaveStateInfo(u64 program_id, u64 movie_id, u32 slot) {
     SaveStateInfo info{};
     info.slot = std::numeric_limits<u32>::max();
@@ -191,6 +197,12 @@ void System::SaveState(u32 slot) const {
     if (file.WriteBytes(&header, sizeof(header)) != sizeof(header) ||
         file.WriteBytes(buffer.data(), buffer.size()) != buffer.size()) {
         throw std::runtime_error("Could not write to file " + path);
+    }
+    // Correlate manual samples with the existing CRO load/unload log. No
+    // automatic captures, guest memory scans or changes to the state format.
+    if (Mono3DS::FindCaptureBuild(title_id)) {
+        LOG_INFO(Core, "Mono3DS capture title={:016X} slot={} guest_ticks={}",
+                 title_id, slot, CoreTiming().GetGlobalTicks());
     }
 }
 

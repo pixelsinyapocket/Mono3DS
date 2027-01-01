@@ -79,4 +79,7 @@ private:
     std::unique_ptr<LibRetro::Input::MouseTracker> tracker = nullptr;
 
     bool enableEmulatedPointer = false;
+#ifdef MONO3DS_H36S
+    bool context_ready = false;
+#endif
 };

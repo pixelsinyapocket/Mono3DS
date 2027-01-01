@@ -15,8 +15,184 @@
 #include "video_core/pica/vertex_loader.h"
 #include "video_core/rasterizer_interface.h"
 #include "video_core/shader/shader.h"
+#ifdef MONO3DS_H36S
+#include <bit>
+#include <semaphore>
+#include <thread>
+#include <pthread.h>
+#include "video_core/renderer_opengl/h36s_timing.h"
+#endif
 
 namespace Pica {
+
+#ifdef MONO3DS_H36S
+namespace {
+// One producer and one ordered consumer. Only completed output vertices cross
+// threads. The worker never reads guest memory, runs the JIT or calls GL.
+class AssemblyWorker {
+public:
+    static constexpr unsigned block = 512;
+    AssemblyWorker() : worker([this] {
+        pthread_setname_np(pthread_self(), "MonoAssembly");
+        for (;;) {
+            ready.acquire();
+            if (!assembler)
+                return;
+            for (const auto& v : buffers[reading])
+                assembler->SubmitVertex(v, *handler);
+            done.release();
+        }
+    }) {}
+    ~AssemblyWorker() {
+        Wait();
+        assembler = nullptr;
+        ready.release();
+        worker.join();
+    }
+    void Wait() {
+        if (pending) {
+            H36_TIME(assembly_wait);
+            done.acquire();
+            pending = false;
+        }
+    }
+    void Submit(const OutputVertex& v, PrimitiveAssembler& target,
+                const PrimitiveAssembler::TriangleHandler& emit) {
+        buffers[writing][used++] = v;
+        if (used != block)
+            return;
+        Wait();
+        assembler = &target;
+        handler = &emit;
+        reading = writing;
+        writing ^= 1;
+        used = 0;
+        pending = true;
+        ready.release();
+    }
+    void Finish(PrimitiveAssembler& target, const PrimitiveAssembler::TriangleHandler& emit) {
+        Wait();
+        for (unsigned i = 0; i < used; ++i)
+            target.SubmitVertex(buffers[writing][i], emit);
+        used = 0;
+    }
+private:
+    std::array<std::array<OutputVertex, block>, 2> buffers;
+    unsigned used{}, writing{}, reading{};
+    bool pending{};
+    PrimitiveAssembler* assembler{};
+    const PrimitiveAssembler::TriangleHandler* handler{};
+    std::binary_semaphore ready{0}, done{0};
+    std::thread worker;
+};
+thread_local std::unique_ptr<AssemblyWorker> assembly;
+thread_local bool assembly_unavailable{};
+
+// Decode later vertices while the main thread starts the batch. Each helper
+// writes a disjoint range and sleeps between jobs. JIT, FIFO and draw order
+// stay on the existing paths.
+struct DecodeLane {
+    std::binary_semaphore ready{0}, done{0};
+    const VertexLoader* loader{};
+    const AttributeBuffer* defaults{};
+    const u8* ram{};
+    const u16* ids{};
+    AttributeBuffer* output{};
+    PAddr base{};
+    unsigned begin{}, end{};
+    bool pending{};
+    H36Timing::Clock::duration elapsed{};
+    std::thread worker;
+
+    explicit DecodeLane(const char* name) : worker([this, name] {
+        pthread_setname_np(pthread_self(), name);
+        for (;;) {
+            ready.acquire();
+            if (!loader)
+                return;
+            const auto start = H36Timing::Clock::now();
+            for (unsigned i = begin; i < end; ++i)
+                loader->LoadVertex(base, i, ids[i], output[i], *defaults, ram);
+            elapsed = H36Timing::Clock::now() - start;
+            done.release();
+        }
+    }) {}
+    void Wait(unsigned lane) {
+        if (!pending)
+            return;
+        H36_TIME(decode_wait);
+        done.acquire();
+        pending = false;
+        auto& t = H36Timing::times;
+        t.decode[lane].elapsed += elapsed;
+        t.decode[lane].count += end - begin;
+    }
+    ~DecodeLane() {
+        if (pending)
+            done.acquire();
+        loader = nullptr;
+        ready.release();
+        worker.join();
+    }
+};
+
+struct DecodeBatch {
+    static constexpr unsigned capacity = 4096;
+    std::array<u16, 65536> slot{};
+    std::array<u16, capacity> ids;
+    std::array<AttributeBuffer, capacity> output;
+    DecodeLane lanes[2]{DecodeLane{"MonoDecode0"}, DecodeLane{"MonoDecode1"}};
+    unsigned first{};
+
+    bool Start(const VertexLoader& loader, const AttributeBuffer& defaults, PAddr base,
+               const u8* indices, bool wide, unsigned count) {
+        unsigned unique = 0;
+        u32 highest = 0;
+        for (unsigned i = 0; i < count; ++i) {
+            const u16 id = wide ? reinterpret_cast<const u16*>(indices)[i] : indices[i];
+            if (slot[id] < unique && ids[slot[id]] == id)
+                continue;
+            if (unique == capacity)
+                return false;
+            highest = std::max<u32>(highest, id);
+            slot[id] = unique;
+            ids[unique++] = id;
+        }
+        if (unique < 384)
+            return false;
+        const u8* ram = loader.ResolveRam(base, highest);
+        if (!ram)
+            return false;
+        first = unique / 5;
+        const unsigned middle = (first + unique) / 2;
+        for (unsigned i = 0; i < 2; ++i) {
+            auto& lane = lanes[i];
+            lane.loader = &loader;
+            lane.defaults = &defaults;
+            lane.ram = ram;
+            lane.ids = ids.data();
+            lane.output = output.data();
+            lane.base = base;
+            lane.begin = i ? middle : first;
+            lane.end = i ? unique : middle;
+            lane.pending = true;
+            lane.ready.release();
+        }
+        return true;
+    }
+    const AttributeBuffer* Get(u32 vertex) {
+        const unsigned i = slot[vertex];
+        if (i < first || i >= lanes[1].end || ids[i] != vertex)
+            return nullptr;
+        const unsigned lane = i >= lanes[1].begin;
+        lanes[lane].Wait(lane);
+        return &output[i];
+    }
+};
+thread_local std::unique_ptr<DecodeBatch> decoder;
+thread_local bool decode_unavailable{};
+} // namespace
+#endif
 
 MICROPROFILE_DEFINE(GPU_Drawing, "GPU", "Drawing", MP_RGB(50, 50, 240));
 
@@ -90,7 +266,12 @@ PicaCore::PicaCore(Memory::MemorySystem& memory_, std::shared_ptr<DebugContext> 
     primitive_assembler.Reconfigure(PipelineRegs::TriangleTopology::List);
 }
 
-PicaCore::~PicaCore() = default;
+PicaCore::~PicaCore() {
+#ifdef MONO3DS_H36S
+    decoder.reset();
+    assembly.reset();
+#endif
+}
 
 void PicaCore::InitializeRegs() {
     // Values initialized by GSP
@@ -256,6 +437,9 @@ static constexpr std::array<u32, 16> ExpandBitsToBytes = {
  * that would make debugging more complicated.
  */
 void PicaCore::ProcessCmdList(PAddr list, u32 size) [[hot]] {
+#ifdef MONO3DS_H36S
+    H36_TIME(pica);
+#endif
     const u8* head = memory.GetPhysicalPointer(list);
     cmd_list.Reset(list, head, size);
 
@@ -1091,7 +1275,13 @@ void PicaCore::DrawArrays(bool is_indexed) {
                                 regs.internal.pipeline.triangle_topology);
 
     // Attempt to use hardware vertex shaders if possible.
-    if (accelerate_draw && rasterizer->AccelerateDrawBatch(is_indexed)) {
+    const bool accelerated = accelerate_draw && rasterizer->AccelerateDrawBatch(is_indexed);
+#ifdef MONO3DS_H36S
+    static thread_local int last = -1;
+    H36Timing::times.path_changes += last >= 0 && last != int(accelerated);
+    last = int(accelerated);
+#endif
+    if (accelerated) {
         return;
     }
 
@@ -1107,6 +1297,10 @@ void PicaCore::DrawArrays(bool is_indexed) {
 }
 
 void PicaCore::LoadVertices(bool is_indexed) {
+#ifdef MONO3DS_H36S
+    H36_TIME(cpu_vertices);
+    H36Timing::times.vertex_inputs += regs.internal.pipeline.num_vertices;
+#endif
     // Read and validate vertex information from the loaders
     const auto& pipeline = regs.internal.pipeline;
     const PAddr base_address = pipeline.vertex_attributes.GetPhysicalBaseAddress();
@@ -1141,6 +1335,64 @@ void PicaCore::LoadVertices(bool is_indexed) {
     geometry_pipeline.Setup(shader_engine.get());
     ASSERT(!geometry_pipeline.NeedIndexInput() || is_indexed);
 
+#ifdef MONO3DS_H36S
+    // Without a geometry shader the register mapping is constant for the batch.
+    // Retain the same 64-slot FIFO and exact vertex IDs, but index the occupied
+    // slots by low bits and cache the final, color-clamped output.
+    const bool direct = is_indexed && pipeline.use_gs == PipelineRegs::UseGS::No;
+    std::array<u64, 64> buckets{};
+    std::array<OutputVertex, VERTEX_CACHE_SIZE> converted;
+    const PrimitiveAssembler::TriangleHandler emit =
+        [this](const OutputVertex& a, const OutputVertex& b, const OutputVertex& c) {
+            rasterizer->AddTriangle(a, b, c);
+        };
+    if (direct)
+        H36Timing::times.indexed_inputs += pipeline.num_vertices;
+    AssemblyWorker* parallel = nullptr;
+    if (direct && !debug_context && !assembly_unavailable &&
+        pipeline.num_vertices >= 2 * AssemblyWorker::block &&
+        Settings::GetWorkingGraphicsAPI() == Settings::GraphicsAPI::OpenGL) {
+        if (!assembly) {
+            try {
+                assembly = std::make_unique<AssemblyWorker>();
+            } catch (const std::exception&) {
+                assembly_unavailable = true;
+            }
+        }
+        parallel = assembly.get();
+        if (parallel)
+            H36Timing::times.parallel_inputs += pipeline.num_vertices;
+    }
+    DecodeBatch* decoding = nullptr;
+    if (parallel && index_u16 && pipeline.num_vertices >= 1536 &&
+        pipeline.num_vertices <= 16384 && !decode_unavailable) {
+        if (!decoder) {
+            try {
+                decoder = std::make_unique<DecodeBatch>();
+            } catch (const std::exception&) {
+                decode_unavailable = true;
+            }
+        }
+        if (decoder && decoder->Start(loader, input_default_attributes, base_address,
+                                      index_address_8, index_u16, pipeline.num_vertices))
+            decoding = decoder.get();
+    }
+    const auto submit = [&](const OutputVertex& v) {
+        if (parallel)
+            parallel->Submit(v, primitive_assembler, emit);
+        else
+            primitive_assembler.SubmitVertex(v, emit);
+    };
+    SCOPE_EXIT({
+        if (decoding) {
+            decoding->lanes[0].Wait(0);
+            decoding->lanes[1].Wait(1);
+        }
+        if (parallel)
+            parallel->Finish(primitive_assembler, emit);
+    });
+#endif
+
     for (u32 index = 0; index < pipeline.num_vertices; ++index) {
         // Indexed rendering doesn't use the start offset
         const u32 vertex = is_indexed
@@ -1149,11 +1401,30 @@ void PicaCore::LoadVertices(bool is_indexed) {
 
         bool vertex_cache_hit = false;
         if (is_indexed) {
-            if (geometry_pipeline.NeedIndexInput()) {
+            if (
+#ifdef MONO3DS_H36S
+                !direct &&
+#endif
+                geometry_pipeline.NeedIndexInput()) {
                 geometry_pipeline.SubmitIndex(vertex);
                 continue;
             }
 
+#ifdef MONO3DS_H36S
+            if (direct) {
+                for (u64 mask = buckets[vertex & 63]; mask; mask &= mask - 1) {
+                    const unsigned slot = std::countr_zero(mask);
+                    if (vertex_cache_ids[slot] == vertex) {
+                        submit(converted[slot]);
+                        ++H36Timing::times.converted_hits;
+                        vertex_cache_hit = true;
+                        break;
+                    }
+                }
+                if (vertex_cache_hit)
+                    continue;
+            } else
+#endif
             for (u32 i = 0; i < VERTEX_CACHE_SIZE; ++i) {
                 if (vertex_cache_valid[i] && vertex == vertex_cache_ids[i]) {
                     vs_output = vertex_cache[i];
@@ -1166,21 +1437,44 @@ void PicaCore::LoadVertices(bool is_indexed) {
         if (!vertex_cache_hit) {
             // Initialize data for the current vertex
             AttributeBuffer input;
-            loader.LoadVertex(base_address, index, vertex, input, input_default_attributes);
+            const AttributeBuffer* decoded = nullptr;
+#ifdef MONO3DS_H36S
+            if (decoding)
+                decoded = decoding->Get(vertex);
+#endif
+            if (!decoded) {
+                loader.LoadVertex(base_address, index, vertex, input, input_default_attributes);
+                decoded = &input;
+            }
 
             // Record vertex processing to the debugger.
             if (debug_context) {
                 debug_context->OnEvent(DebugContext::Event::VertexShaderInvocation,
-                                       std::addressof(input));
+                                       decoded);
             }
 
             // Invoke the vertex shader for this vertex.
-            shader_unit.LoadInput(regs.internal.vs, input);
+            shader_unit.LoadInput(regs.internal.vs, *decoded);
             shader_engine->Run(vs_setup, shader_unit);
             shader_unit.WriteOutput(regs.internal.vs, vs_output);
 
             // Cache the vertex when doing indexed rendering.
             if (is_indexed) {
+#ifdef MONO3DS_H36S
+                if (direct) {
+                    const u32 slot = vertex_cache_pos;
+                    const u64 bit = u64{1} << slot;
+                    if (vertex_cache_valid[slot])
+                        buckets[vertex_cache_ids[slot] & 63] &= ~bit;
+                    vertex_cache_valid[slot] = true;
+                    vertex_cache_ids[slot] = vertex;
+                    buckets[vertex & 63] |= bit;
+                    converted[slot] = OutputVertex(regs.internal.rasterizer, vs_output);
+                    submit(converted[slot]);
+                    vertex_cache_pos = (slot + 1) % VERTEX_CACHE_SIZE;
+                    continue;
+                }
+#endif
                 vertex_cache[vertex_cache_pos] = vs_output;
                 vertex_cache_valid[vertex_cache_pos] = true;
                 vertex_cache_ids[vertex_cache_pos] = vertex;

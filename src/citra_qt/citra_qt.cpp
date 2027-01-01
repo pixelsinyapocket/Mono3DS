@@ -48,6 +48,9 @@
 #include "citra_qt/camera/qt_multimedia_camera.h"
 #include "citra_qt/camera/still_image_camera.h"
 #include "citra_qt/citra_qt.h"
+#ifdef _WIN32
+#include "citra_qt/ds_session.h"
+#endif
 #include "citra_qt/compatibility_list.h"
 #include "citra_qt/configuration/config.h"
 #include "citra_qt/configuration/configure_dialog.h"
@@ -111,6 +114,9 @@
 #include "core/file_sys/archive_extsavedata.h"
 #include "core/file_sys/archive_source_sd_savedata.h"
 #include "core/frontend/applets/default_applets.h"
+#include "core/frontend/mono_oot.h"
+#include "core/frontend/mono_sun.h"
+#include "common/mono_settings.h"
 #include "core/frontend/mono_profile.h"
 #include "core/hle/service/am/am.h"
 #include "core/hle/service/fs/archive.h"
@@ -563,6 +569,14 @@ GMainWindow::GMainWindow(Core::System& system_)
 
     if (!game_path.isEmpty()) {
         BootGame(game_path);
+    } else if (config->IsNewInstallation() && UISettings::values.first_start.GetValue() &&
+               UISettings::values.last_played.isEmpty()) {
+        UISettings::values.first_start = false;
+        config->Save();
+        QTimer::singleShot(0, this, [this] {
+            if (!emulation_running && !QApplication::activeModalWidget())
+                ShowHandheldGuide(true);
+        });
     }
 }
 
@@ -725,7 +739,13 @@ void GMainWindow::InitializeWidgets() {
     statusBar()->setVisible(true);
 
     // Removes an ugly inner border from the status bar widgets under Linux
-    setStyleSheet(QStringLiteral("QStatusBar::item{border: none;}"));
+    menuBar()->setStyleSheet(QStringLiteral(
+        "QMenuBar {background:#0c1421;color:#d3e4f5;padding:3px;}"
+        "QMenuBar::item {padding:4px 9px;background:transparent;}"
+        "QMenuBar::item:selected {background:#164447;color:white;border-radius:4px;}"));
+    statusBar()->setStyleSheet(QStringLiteral(
+        "QStatusBar {background:#0c1421;color:#adc2d5;padding:3px;}"
+        "QStatusBar::item{border:none;} QStatusBar QLabel {color:#adc2d5;}"));
 
     QActionGroup* actionGroup_ScreenLayouts = new QActionGroup(this);
     actionGroup_ScreenLayouts->addAction(ui->action_Screen_Layout_Default);
@@ -869,13 +889,15 @@ void GMainWindow::InitializeSaveStateMenuActions() {
 
     connect(ui->action_Load_from_Newest_Slot, &QAction::triggered, this, [this] {
         UpdateSaveStates();
-        if (newest_slot != 0) {
+        if (newest_slot != 0 && newest_slot < actions_load_state.size()) {
             actions_load_state[newest_slot]->trigger();
         }
     });
     connect(ui->action_Save_to_Oldest_Slot, &QAction::triggered, this, [this] {
         UpdateSaveStates();
-        actions_save_state[oldest_slot]->trigger();
+        if (oldest_slot != 0 && oldest_slot < actions_save_state.size()) {
+            actions_save_state[oldest_slot]->trigger();
+        }
     });
 
     // Quick save / load uses slot
@@ -1281,7 +1303,7 @@ void GMainWindow::ConnectMenuEvents() {
     connect_menu(ui->action_Restart, [this] { BootGame(QString(game_path)); });
     connect_menu(ui->action_Report_Compatibility, []() {
         QDesktopServices::openUrl(QUrl(QStringLiteral(
-            "https://github.com/azahar-emu/compatibility-list/blob/master/CONTRIBUTING.md")));
+            "https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose")));
     });
     connect_menu(ui->action_Configure, &GMainWindow::OnConfigure, QAction::PreferencesRole);
     connect_menu(ui->action_Configure_Current_Game, &GMainWindow::OnConfigurePerGame);
@@ -1387,7 +1409,6 @@ void GMainWindow::UpdateMenuState() {
         ui->action_Stop,
         ui->action_Restart,
         ui->action_Configure_Current_Game,
-        ui->action_Report_Compatibility,
         ui->action_Load_Amiibo,
         ui->action_Remove_Amiibo,
         ui->action_Pause,
@@ -1521,7 +1542,8 @@ bool GMainWindow::LoadROM(const QString& filename) {
     if (result != Core::System::ResultStatus::Success) {
         QString invalid_format = tr("Invalid application format");
         QString invalid_format_description =
-            tr("The application file format not supported.<br>Please make sure you are using one "
+            tr("Mono3DS could not read this application. Extract archives first and verify that "
+               "your game dump is complete. Renaming a file does not convert it.<br>Choose one "
                "of the compatible file formats:<ul><li>Cartridge images: "
                "<b>.cci/.zcci/.bcci/.3ds</b></li><li>Installable archives: "
                "<b>.cia/.zcia/.bcia</b></li><li>Homebrew titles: <b>.3dsx/.z3dsx</b></li><li>NCCH "
@@ -1541,10 +1563,9 @@ bool GMainWindow::LoadROM(const QString& filename) {
 
         case Core::System::ResultStatus::ErrorLoader_ErrorEncrypted: {
             QMessageBox::critical(this, tr("Encrypted application"),
-                                  tr("Encrypted applications are not supported.<br/>"
-                                     "<a "
-                                     "href='https://azahar-emu.org/blog/game-loading-changes/'>"
-                                     "Please check our blog for more info.</a>"));
+                                  tr("This application is marked as encrypted. Mono3DS requires a "
+                                     "decrypted dump from your own game. Check the original dump "
+                                     "and select a compatible copy. Renaming the file will not help."));
             break;
         }
         case Core::System::ResultStatus::ErrorLoader_ErrorInvalidFormat:
@@ -1570,9 +1591,9 @@ bool GMainWindow::LoadROM(const QString& filename) {
                                      "enabling the New 3DS mode."));
             break;
         case Core::System::ResultStatus::ErrorLoader:
-            QMessageBox::critical(this, tr("Generic load error"),
-                                  tr("A generic load error occurred while loading the "
-                                     "application.<br/>Please check the log for more details."));
+            QMessageBox::critical(this, tr("Game could not start"),
+                                  tr("Check that the game and its update are complete and readable. "
+                                     "If this continues, check the emulator log for the loader error."));
             break;
         case Core::System::ResultStatus::ErrorLoader_ErrorPatches:
             QMessageBox::critical(this, tr("Error applying patches"),
@@ -1610,7 +1631,9 @@ bool GMainWindow::LoadROM(const QString& filename) {
     // The shared layout picks the verified profile or the conservative LCD policy.
     // Do not override an explicit custom or per-game layout.
     auto& layout = Settings::values.layout_option;
-    if (layout.UsingGlobal() && (Mono3DS::active || !Settings::values.swap_screen.GetValue()) &&
+    const bool has_profile = Mono3DS::active || Mono3DS::Sun::enabled ||
+                             Mono3DS::Oot::enabled || Mono3DS::external_active;
+    if (layout.UsingGlobal() && (has_profile || !Settings::values.swap_screen.GetValue()) &&
         layout.GetValue() == Settings::LayoutOption::Default &&
         Settings::values.render_3d.GetValue() == Settings::StereoRenderOption::Off &&
         !Settings::values.upright_screen.GetValue()) {
@@ -1620,7 +1643,7 @@ bool GMainWindow::LoadROM(const QString& filename) {
         render_window->OnFramebufferSizeChanged();
         SyncMenuUISettings();
         LOG_INFO(Frontend, "Mono3DS layout for {:016X}: {}", title_id,
-                 Mono3DS::active ? "profile" : "universal");
+                 has_profile ? "profile" : "universal");
     }
 #endif
 
@@ -1628,14 +1651,30 @@ bool GMainWindow::LoadROM(const QString& filename) {
 }
 
 void GMainWindow::BootGame(const QString& filename) {
+    const bool is_artic = filename.startsWith(QStringLiteral("articbase:/")) ||
+                          filename.startsWith(QStringLiteral("articinio:/")) ||
+                          filename.startsWith(QStringLiteral("articinin:/"));
+    if (!is_artic && !QFileInfo::exists(filename)) {
+        QMessageBox::warning(this, tr("Game file missing"),
+            tr("Reconnect the drive or open the game from its new location.\n\n%1")
+                .arg(QDir::toNativeSeparators(filename)));
+        return;
+    }
     if (emu_thread) {
         ShutdownGame();
     }
 
-    const bool is_artic = filename.startsWith(QString::fromStdString("articbase:/")) ||
-                          filename.startsWith(QString::fromStdString("articinio:/")) ||
-                          filename.startsWith(QString::fromStdString("articinin:/"));
-
+#ifdef _WIN32
+    if (!is_artic && filename.endsWith(QStringLiteral(".nds"), Qt::CaseInsensitive)) {
+        auto player = std::make_unique<MonoDS::Player>(this);
+        player->play(filename);
+        if (player->started) {
+            UISettings::values.last_played = filename;
+            continue_action->setEnabled(true);
+        }
+        return;
+    }
+#endif
     if (!is_artic && filename.endsWith(QStringLiteral(".cia"))) {
         const auto answer = QMessageBox::question(
             this, tr("CIA must be installed before usage"),
@@ -1990,6 +2029,8 @@ void GMainWindow::UpdateRecentFiles() {
 }
 
 void GMainWindow::UpdateSaveStates() {
+    // Shortcuts can still dispatch from the library when the slot menus are disabled.
+    oldest_slot = newest_slot = 0;
     if (!system.IsPoweredOn()) {
         ui->menu_Load_State->setEnabled(false);
         ui->menu_Save_State->setEnabled(false);
@@ -2000,7 +2041,6 @@ void GMainWindow::UpdateSaveStates() {
     ui->menu_Save_State->setEnabled(true);
     ui->action_Load_from_Newest_Slot->setEnabled(false);
 
-    oldest_slot = newest_slot = 1;
     oldest_slot_time = std::numeric_limits<u64>::max();
     newest_slot_time = 0;
 
@@ -2008,6 +2048,7 @@ void GMainWindow::UpdateSaveStates() {
     if (system.GetAppLoader().ReadProgramId(title_id) != Loader::ResultStatus::Success) {
         return;
     }
+    oldest_slot = 1;
     auto savestates = Core::ListSaveStates(title_id, movie.GetCurrentMovieID());
     for (u32 i = 0; i < Core::SaveStateSlotCount; ++i) {
         actions_load_state[i]->setEnabled(false);
@@ -2481,15 +2522,26 @@ void GMainWindow::OnGameListOpenDirectory(const QString& directory) {
 }
 
 void GMainWindow::OnGameListAddDirectory() {
-    const QString dir_path = QFileDialog::getExistingDirectory(this, tr("Select Directory"));
+    const QString dir_path = QFileDialog::getExistingDirectory(
+        this, tr("Choose a game folder"), QDir::homePath(),
+        QFileDialog::ShowDirsOnly | (prompt_type > 0 ? QFileDialog::DontUseNativeDialog
+                                                     : QFileDialog::Option(0)));
     if (dir_path.isEmpty())
         return;
+    const QFileInfo folder(dir_path);
+    if (!folder.isDir() || !folder.isReadable()) {
+        QMessageBox::warning(this, tr("Cannot read game folder"),
+            tr("Reconnect the drive or choose a folder you can read.\n\n%1")
+                .arg(QDir::toNativeSeparators(dir_path)));
+        return;
+    }
     UISettings::GameDir game_dir{dir_path, false, true};
     if (!UISettings::values.game_dirs.contains(game_dir)) {
         UISettings::values.game_dirs.append(game_dir);
         game_list->PopulateAsync(UISettings::values.game_dirs);
     } else {
         LOG_WARNING(Frontend, "Selected directory is already in the application list");
+        game_list->PopulateAsync(UISettings::values.game_dirs);
     }
 }
 
@@ -2516,7 +2568,7 @@ void GMainWindow::OnGameListOpenPerGameProperties(const QString& file) {
 void GMainWindow::OnMenuLoadFile() {
     const QString extensions = QStringLiteral("*.").append(
         GameList::supported_file_extensions.join(QStringLiteral(" *.")));
-    const QString file_filter = tr("3DS Executable") + QStringLiteral(" (%1)").arg(extensions) +
+    const QString file_filter = tr("Nintendo DS and 3DS games") + QStringLiteral(" (%1)").arg(extensions) +
                                 QStringLiteral(";;") + tr("All Files") + QStringLiteral(" (*.*)");
     const QString filename = QFileDialog::getOpenFileName(
         this, tr("Load File"), UISettings::values.roms_path, file_filter);
@@ -2837,8 +2889,10 @@ void GMainWindow::OnMenuRecentFile() {
         BootGame(filename);
     } else {
         // Display an error message and remove the file from the list.
-        QMessageBox::information(this, tr("File not found"),
-                                 tr("File \"%1\" not found").arg(filename));
+        QMessageBox::information(this, tr("Game file missing"),
+                                 tr("Reconnect the drive or open the game from its new location. "
+                                    "This entry will be removed from Recent Files.\n\n%1")
+                                     .arg(QDir::toNativeSeparators(filename)));
 
         UISettings::values.recent_files.removeOne(filename);
         UpdateRecentFiles();
@@ -3204,9 +3258,19 @@ void GMainWindow::OnSaveState() {
     QAction* action = qobject_cast<QAction*>(sender());
     ASSERT(action);
 
-    system.SendSignal(Core::System::Signal::Save, action->data().toUInt());
+    const u32 slot = action->data().toUInt();
+    // The save-to-oldest shortcut rotates through numbered slots. Once all
+    // are occupied it must not silently replace a state intended for loading.
+    if (slot != 0 && Core::SaveStateExists(game_title_id, movie.GetCurrentMovieID(), slot) &&
+        QMessageBox::question(this, tr("Replace save state?"),
+                              tr("Slot %1 already contains a save state. Replace it?\n"
+                                 "To resume it instead, cancel and choose Load State.").arg(slot),
+                              QMessageBox::Yes | QMessageBox::Cancel,
+                              QMessageBox::Cancel) != QMessageBox::Yes)
+        return;
+    system.SendSignal(Core::System::Signal::Save, slot);
     system.frame_limiter.AdvanceFrame();
-    newest_slot = action->data().toUInt();
+    newest_slot = slot;
 }
 
 void GMainWindow::OnLoadState() {
@@ -4353,15 +4417,11 @@ void GMainWindow::OnCoreError(Core::System::ResultStatus result, std::string det
         status_message = tr("Shader cache crash");
         error_severity_icon = QMessageBox::Icon::Critical;
     } else if (result == Core::System::ResultStatus::ErrorSavestateBuildMismatch) {
-        title = tr("Savestate version mismatch");
-        message = tr("Could not load savestate because it was created on a different Mono3DS "
-                     "version:<br/>"
-                     "<b>Mono3DS %1</b>.<br/><br/>Please read our blog entry <a "
-                     "href='https://azahar-emu.org/blog/understanding-save-states/'>understanding "
-                     "savestates</a> for more information.<br/><br/>To recover your progress, "
-                     "downgrade to <b>Mono3DS %1</b>, load this savestate and use the application's "
-                     "built-in save functionality.")
-                      .arg(QString::fromStdString(details));
+        title = tr("Incompatible save state");
+        message = tr("This state was created with build <b>%1</b>. Start normally and use your "
+                     "in-game save. To recover progress from the state, load it in the original "
+                     "build and save using the game's own menu.")
+                      .arg(QString::fromStdString(details).toHtmlEscaped());
         error_severity_icon = QMessageBox::Icon::Critical;
     } else {
         title = tr("Fatal Error");
@@ -4985,7 +5045,7 @@ int LaunchQtFrontend(int argc, char* argv[]) {
 
     QApplication app(argc, argv);
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Mono3DS"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("v0.2.4-alpha"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("v0.4.0-preview"));
 
     // Required when using .qrc resources from within a static library.
     // See https://doc.qt.io/qt-5/resources.html#using-resources-in-a-library

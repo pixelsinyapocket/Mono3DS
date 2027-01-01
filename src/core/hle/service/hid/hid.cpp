@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "common/mono_wait.h"
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -14,6 +15,7 @@
 #include "core/3ds.h"
 #include "core/core.h"
 #include "core/frontend/mono_profile.h"
+#include "core/frontend/mono_presentation.h"
 #include "core/hle/ipc_helpers.h"
 #include "core/hle/kernel/event.h"
 #include "core/hle/kernel/handle_table.h"
@@ -124,24 +126,29 @@ bool Module::Pointer::Route(u32& keys, Input::ButtonDevice* peek, Input::AnalogD
     const bool enabled = layout_enabled.load();
     if (!enabled && !peek_held && !cursor_active && !captured)
         return false;
-    const bool available = enabled && displayed == Panel::Full &&
-                           (!active || preset_mode != Screens::Auto || panel == Panel::Full);
+    const bool available = enabled && displayed == Panel::Full;
     constexpr u32 shortcuts[] = {0, 0, 4, 512, 256, 2048}; // off, L3, Select, L, R, Y
     constexpr u32 clicks[] = {256, 512, 1, 2048, 4};
     const int binding = Value(Peek);
     const u32 shortcut = shortcuts[binding];
     const u32 raw = keys;
-    const bool held = available && (binding == 1 ? peek && peek->GetStatus() : (raw & shortcut) != 0);
-    if (held != peek_held.load()) {
-        peek_held = held;
+    const bool pressed = binding == 1 ? peek && peek->GetStatus() : (raw & shortcut) != 0;
+    const bool was_open = peek_held.load();
+    // Reserve remapped guest buttons for native menu navigation while displayed.
+    const bool allowed = enabled && binding && (available || binding == 1 || was_open);
+    const bool edge = pressed && !peek_down && allowed;
+    const bool open = allowed && (Value(PeekHold) ? pressed : (was_open != edge));
+    peek_down = pressed;
+    if (open != was_open) {
+        peek_held = open;
         layout_dirty = true;
     }
     captured &= raw;
-    if (held)
+    if (pressed && allowed)
         captured |= shortcut;
     const int mode = Value(Cursor);
     const bool routed = available && touch_available && !cursor_override &&
-                        (mode == 2 || (mode == 1 && held));
+                        (mode == 2 || (mode == 1 && open));
     if (routed != cursor_active.load()) {
         cursor_active = routed;
         idle = 0;
@@ -191,6 +198,8 @@ void Module::LoadInputDevices() {
 #elif defined(__ANDROID__)
     // Dedicated frontend input, independent of emulated 3DS controls.
     peek_button = Input::CreateDevice<Input::ButtonDevice>("engine:gamepad,code:10013");
+#elif defined(MONO3DS_H36S)
+    peek_button = Input::CreateDevice<Input::ButtonDevice>("button:12,joystick:0,engine:libretro");
 #endif
     cursor_stick = Input::CreateDevice<Input::AnalogDevice>(
         Settings::values.current_input_profile.analogs[Settings::NativeAnalog::CStick]);
@@ -252,6 +261,8 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
         // Update entry properties
         pad_entry.current_state.hex = state.hex;
         pad_entry.delta_additions.hex = changed.hex & state.hex;
+        if (pad_entry.delta_additions.hex & 0xf3u)
+            MonoInput::edges.fetch_add(1, std::memory_order_relaxed);
         pad_entry.delta_removals.hex = changed.hex & old_state.hex;
         pad_entry.circle_pad_x = circle_pad_x;
         pad_entry.circle_pad_y = circle_pad_y;
@@ -315,6 +326,17 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
         // Route mapped input before averaging or generating guest circle-pad bits.
         auto& navigation = Mono3DS::navigation;
         const auto previous_panel = navigation.last;
+        // Dispatch a move-footer tap as one ordinary guest B press. Never carry
+        // an old request into a different menu or generate a second touch.
+        static thread_local unsigned cancel_samples{};
+        if (MonoInput::cancel_move.load(std::memory_order_relaxed) && MonoInput::cancel_move.exchange(false))
+            cancel_samples = 10;
+        if (Mono3DS::displayed != Mono3DS::Panel::Moves)
+            cancel_samples = 0;
+        if (cancel_samples) {
+            state.hex |= 2u;
+            --cancel_samples;
+        }
         const bool menu_touch = navigation.Poll(state, circle_pad_new_x, circle_pad_new_y);
         if (previous_panel == Mono3DS::Panel::Full && navigation.last != previous_panel) {
             std::fill(circle_pad_old_x.begin(), circle_pad_old_x.end(), 0);
@@ -356,6 +378,8 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
         // Update entry properties
         pad_entry.current_state.hex = state.hex;
         pad_entry.delta_additions.hex = changed.hex & state.hex;
+        if (pad_entry.delta_additions.hex & 0xf3u)
+            MonoInput::edges.fetch_add(1, std::memory_order_relaxed);
         pad_entry.delta_removals.hex = changed.hex & old_state.hex;
         pad_entry.circle_pad_x = circle_pad_x;
         pad_entry.circle_pad_y = circle_pad_y;
@@ -384,8 +408,11 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
         touch_entry.y = static_cast<u16>(y * Core::kScreenBottomHeight);
         if (!pressed && cursor_touch) {
             pressed = true;
-            touch_entry.x = static_cast<u16>(Mono3DS::pointer_x.load() * (Core::kScreenBottomWidth - 1));
-            touch_entry.y = static_cast<u16>(Mono3DS::pointer_y.load() * (Core::kScreenBottomHeight - 1));
+            const auto packed = Mono3DS::touch_crop.load();
+            const auto [left, top, width, height] = packed ? Mono3DS::UnpackCrop(packed)
+                : std::array<u32, 4>{0, 0, Core::kScreenBottomWidth, Core::kScreenBottomHeight};
+            touch_entry.x = static_cast<u16>(left + Mono3DS::pointer_x.load() * (width - 1));
+            touch_entry.y = static_cast<u16>(top + Mono3DS::pointer_y.load() * (height - 1));
         }
         if (!pressed && menu_touch) {
             pressed = true;
@@ -398,6 +425,7 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
             touch_entry.y = std::min<u16>(input.touch_y, Core::kScreenBottomHeight - 1);
         }
         touch_entry.valid.Assign(pressed ? 1 : 0);
+        MonoInput::touching.store(pressed, std::memory_order_relaxed);
 
         system.Movie().HandleTouchStatus(touch_entry);
     }

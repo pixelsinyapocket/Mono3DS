@@ -1,3 +1,4 @@
+#include "video_core/renderer_opengl/h36s_timing.h"
 // Copyright 2015 Citra Emulator Project
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
@@ -213,9 +214,15 @@ void OpenGLState::Apply() const {
     for (u32 i = 0; i < texture_units.size(); ++i) {
         if (texture_units[i].texture_2d != cur_state.texture_units[i].texture_2d) {
             glActiveTexture(TextureUnits::PicaTexture(i).Enum());
+#ifdef MONO3DS_H36S
+            if (H36Timing::phase) ++H36Timing::paths.bindings;
+#endif
             glBindTexture(texture_units[i].target, texture_units[i].texture_2d);
         }
         if (texture_units[i].sampler != cur_state.texture_units[i].sampler) {
+#ifdef MONO3DS_H36S
+            if (H36Timing::phase) ++H36Timing::paths.bindings;
+#endif
             glBindSampler(i, texture_units[i].sampler);
         }
     }
@@ -223,12 +230,18 @@ void OpenGLState::Apply() const {
     // Texture buffer LUTs
     if (texture_buffer_lut_lf.texture_buffer != cur_state.texture_buffer_lut_lf.texture_buffer) {
         glActiveTexture(TextureUnits::TextureBufferLUT_LF.Enum());
+#ifdef MONO3DS_H36S
+        if (H36Timing::phase) ++H36Timing::paths.bindings;
+#endif
         glBindTexture(GL_TEXTURE_BUFFER, texture_buffer_lut_lf.texture_buffer);
     }
 
     // Texture buffer LUTs
     if (texture_buffer_lut_rg.texture_buffer != cur_state.texture_buffer_lut_rg.texture_buffer) {
         glActiveTexture(TextureUnits::TextureBufferLUT_RG.Enum());
+#ifdef MONO3DS_H36S
+        if (H36Timing::phase) ++H36Timing::paths.bindings;
+#endif
         glBindTexture(GL_TEXTURE_BUFFER, texture_buffer_lut_rg.texture_buffer);
     }
 
@@ -236,12 +249,18 @@ void OpenGLState::Apply() const {
     if (texture_buffer_lut_rgba.texture_buffer !=
         cur_state.texture_buffer_lut_rgba.texture_buffer) {
         glActiveTexture(TextureUnits::TextureBufferLUT_RGBA.Enum());
+#ifdef MONO3DS_H36S
+        if (H36Timing::phase) ++H36Timing::paths.bindings;
+#endif
         glBindTexture(GL_TEXTURE_BUFFER, texture_buffer_lut_rgba.texture_buffer);
     }
 
     // Color buffer
     if (color_buffer.texture_2d != cur_state.color_buffer.texture_2d) {
         glActiveTexture(TextureUnits::TextureColorBuffer.Enum());
+#ifdef MONO3DS_H36S
+        if (H36Timing::phase) ++H36Timing::paths.bindings;
+#endif
         glBindTexture(GL_TEXTURE_2D, color_buffer.texture_2d);
     }
 
@@ -283,9 +302,15 @@ void OpenGLState::Apply() const {
 
     // Framebuffer
     if (draw.read_framebuffer != cur_state.draw.read_framebuffer) {
+#ifdef MONO3DS_H36S
+        if (H36Timing::phase) ++H36Timing::paths.bindings;
+#endif
         glBindFramebuffer(GL_READ_FRAMEBUFFER, draw.read_framebuffer);
     }
     if (draw.draw_framebuffer != cur_state.draw.draw_framebuffer) {
+#ifdef MONO3DS_H36S
+        if (H36Timing::phase) ++H36Timing::paths.bindings;
+#endif
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw.draw_framebuffer);
     }
 
@@ -311,6 +336,9 @@ void OpenGLState::Apply() const {
 
     // Program pipeline
     if (draw.program_pipeline != cur_state.draw.program_pipeline) {
+#ifdef MONO3DS_H36S
+        if (H36Timing::phase) ++H36Timing::paths.bindings;
+#endif
         glBindProgramPipeline(draw.program_pipeline);
     }
 

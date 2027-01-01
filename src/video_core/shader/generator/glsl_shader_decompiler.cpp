@@ -678,8 +678,15 @@ private:
 
                 shader.AddLine("if ({}) {{", condition);
                 ++shader.scope;
-                shader.AddLine("{{ jmp_to = {}u; break; }}",
-                               instr.flow_control.dest_offset.Value());
+#ifdef MONO3DS_H36S
+                if (forward_only) {
+                    shader.AddLine("resume_at = {}u;", instr.flow_control.dest_offset.Value());
+                } else
+#endif
+                {
+                    shader.AddLine("{{ jmp_to = {}u; break; }}",
+                                   instr.flow_control.dest_offset.Value());
+                }
 
                 --shader.scope;
                 shader.AddLine("}}");
@@ -823,13 +830,87 @@ private:
         return program_counter;
     }
 
+#ifdef MONO3DS_H36S
+    // For an acyclic subroutine each basic block is visited at most once.
+    // Keep the normal dispatcher for back edges and entry into structured bodies.
+    bool CompileForward(const Subroutine& sub) {
+        if (sub.exit_method != ExitMethod::AlwaysReturn || sub.end > PROGRAM_END ||
+            sub.labels.empty() || sub.labels.size() > 8)
+            return false;
+        auto boundaries = sub.labels;
+        unsigned jumps = 0;
+        for (u32 pc = sub.begin; pc < sub.end;) {
+            const Instruction op = {program_code[pc]};
+            u32 next = pc + 1;
+            switch (op.opcode.Value()) {
+            case OpCode::Id::JMPU:
+            case OpCode::Id::JMPC: {
+                const u32 target = op.flow_control.dest_offset;
+                if (target <= pc || target >= sub.end || !sub.labels.contains(target) ||
+                    ++jumps > 12)
+                    return false;
+                boundaries.insert(next);
+                break;
+            }
+            case OpCode::Id::IFU:
+            case OpCode::Id::IFC: {
+                const u32 other = op.flow_control.dest_offset;
+                if (other < next) return false;
+                next = other + op.flow_control.num_instructions;
+                const auto label = sub.labels.upper_bound(pc);
+                if (next > sub.end || (label != sub.labels.end() && *label < next))
+                    return false;
+                break;
+            }
+            case OpCode::Id::LOOP:
+            case OpCode::Id::END:
+                return false;
+            default:
+                break;
+            }
+            pc = next;
+        }
+        if (!jumps || *boundaries.begin() <= sub.begin || *boundaries.rbegin() >= sub.end)
+            return false;
+
+        shader.AddLine("uint resume_at = 0u;");
+        forward_only = true;
+        boundaries.insert(sub.end);
+        u32 start = sub.begin;
+        for (const u32 end : boundaries) {
+            // Jump targets never move backwards. A skipped block must not evaluate
+            // its conditions, change registers or overwrite the outstanding jump.
+            const bool guard = start != sub.begin && start < *sub.labels.rbegin();
+            if (guard) {
+                shader.AddLine("if (resume_at <= {}u) {{", start);
+                ++shader.scope;
+            }
+            CompileRange(start, end);
+            if (guard) {
+                --shader.scope;
+                shader.AddLine("}}");
+            }
+            start = end;
+        }
+        forward_only = false;
+        shader.AddLine("return false;");
+        return true;
+    }
+    bool forward_only{};
+#endif
+
     void Generate() {
         if (sanitize_mul) {
             shader.AddLine("vec4 sanitize_mul(vec4 lhs, vec4 rhs) {{");
             ++shader.scope;
             shader.AddLine("vec4 product = lhs * rhs;");
+#ifdef MONO3DS_H36S
+            // Azahar #3073 (GPL-3.0-or-later). Only consulted for a NaN product.
+            shader.AddLine("return mix(product, mix(vec4(0.0), product, isnan(lhs + rhs)), isnan(product));");
+#else
             shader.AddLine("return mix(product, mix(mix(vec4(0.0), product, isnan(rhs)), product, "
                            "isnan(lhs)), isnan(product));");
+#endif
             --shader.scope;
             shader.AddLine("}}\n");
         }
@@ -874,6 +955,10 @@ private:
                 if (CompileRange(subroutine.begin, subroutine.end) != PROGRAM_END) {
                     shader.AddLine("return false;");
                 }
+#ifdef MONO3DS_H36S
+            } else if (CompileForward(subroutine)) {
+                // Already emitted in program order.
+#endif
             } else {
                 labels.insert(subroutine.begin);
                 shader.AddLine("uint jmp_to = {}u;", subroutine.begin);

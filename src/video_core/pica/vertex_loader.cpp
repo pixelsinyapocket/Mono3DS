@@ -61,8 +61,23 @@ VertexLoader::VertexLoader(Memory::MemorySystem& memory_, const PipelineRegs& re
 
 VertexLoader::~VertexLoader() = default;
 
+// Resolve only contiguous main RAM on the emulation thread. Workers must not
+// touch MemorySystem's mutable physical-region cache.
+const u8* VertexLoader::ResolveRam(PAddr base, u32 highest) const {
+    for (int i = 0; i < num_total_attributes; ++i) {
+        if (vertex_attribute_is_default[i])
+            continue;
+        const u64 first = u64{base} + vertex_attribute_sources[i];
+        const u64 end = first + u64{highest} * vertex_attribute_strides[i] + 16;
+        if (!vertex_attribute_elements[i] || first < Memory::FCRAM_PADDR ||
+            end > Memory::FCRAM_PADDR_END)
+            return nullptr;
+    }
+    return memory.GetPhysicalPointer(Memory::FCRAM_PADDR);
+}
+
 void VertexLoader::LoadVertex(PAddr base_address, u32 index, u32 vertex, AttributeBuffer& input,
-                              AttributeBuffer& input_default_attributes) const {
+                              const AttributeBuffer& input_default_attributes, const u8* ram) const {
     for (s32 i = 0; i < num_total_attributes; ++i) {
         // Load the default attribute if we're configured to do so
         if (vertex_attribute_is_default[i]) {
@@ -84,16 +99,16 @@ void VertexLoader::LoadVertex(PAddr base_address, u32 index, u32 vertex, Attribu
 
         switch (vertex_attribute_formats[i]) {
         case PipelineRegs::VertexAttributeFormat::BYTE:
-            LoadAttribute<s8>(source_addr, i, input);
+            LoadAttribute<s8>(source_addr, i, input, ram);
             break;
         case PipelineRegs::VertexAttributeFormat::UBYTE:
-            LoadAttribute<u8>(source_addr, i, input);
+            LoadAttribute<u8>(source_addr, i, input, ram);
             break;
         case PipelineRegs::VertexAttributeFormat::SHORT:
-            LoadAttribute<s16>(source_addr, i, input);
+            LoadAttribute<s16>(source_addr, i, input, ram);
             break;
         case PipelineRegs::VertexAttributeFormat::FLOAT:
-            LoadAttribute<f32>(source_addr, i, input);
+            LoadAttribute<f32>(source_addr, i, input, ram);
             break;
         }
 

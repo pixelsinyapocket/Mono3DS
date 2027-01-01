@@ -17,6 +17,10 @@
 #include "core/core.h"
 #include "core/file_sys/ncch_container.h"
 #include "core/file_sys/title_metadata.h"
+#include "core/frontend/mono_capture.h"
+#include "core/frontend/mono_oot.h"
+#include "core/frontend/mono_sun.h"
+#include "core/frontend/mono_presentation.h"
 #include "core/frontend/mono_profile.h"
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/process.h"
@@ -122,6 +126,29 @@ bool AppLoader_NCCH::IsN3DSExclusive() {
     return false;
 }
 
+static Mono3DS::BuildId PresentationId(u64 title, const FileSys::NCCHContainer& ncch,
+                                       const std::vector<u8>& code) {
+    const auto& info = ncch.exheader_header.codeset_info;
+    const u32 size = info.text.code_size;
+    const auto& rev = info.flags.remaster_version;
+    if (!size || size > code.size() || (title >> 32) != 0x00040000)
+        return {};
+    return {title, u32(rev[0]) | (u32(rev[1]) << 8), Mono3DS::TextId({code.data(), size})};
+}
+
+// Called on a separate properties loader, never the live emulation process.
+Mono3DS::BuildId AppLoader_NCCH::InspectPresentationBuild() {
+    u64 title{};
+    if (base_ncch.Load() != ResultStatus::Success || ReadProgramId(title) != ResultStatus::Success)
+        return {};
+    auto& ncch = OpenUpdateNCCH() == ResultStatus::Success ? update_ncch : base_ncch;
+    std::vector<u8> code;
+    if (ncch.LoadSectionExeFS(".code", code) != ResultStatus::Success ||
+        ncch.ApplyCodePatch(code) != ResultStatus::ErrorNotUsed)
+        return {};
+    return PresentationId(title, ncch, code);
+}
+
 ResultStatus AppLoader_NCCH::LoadExec(std::shared_ptr<Kernel::Process>& process) {
     using Kernel::CodeSet;
 
@@ -171,12 +198,33 @@ ResultStatus AppLoader_NCCH::LoadExec(std::shared_ptr<Kernel::Process>& process)
         if (patch_result != ResultStatus::Success && patch_result != ResultStatus::ErrorNotUsed)
             return patch_result;
 
+        const auto identity = PresentationId(program_id, *overlay_ncch, code);
+        bool sun = false;
+        if (const auto* build = Mono3DS::FindCaptureBuild(program_id)) {
+            const u32 size = overlay_ncch->exheader_header.codeset_info.text.code_size;
+            const u64 text = identity.text;
+            const bool match = overlay_ncch == &base_ncch &&
+                               patch_result == ResultStatus::ErrorNotUsed &&
+                               codeset->CodeSegment().addr == 0x100000 &&
+                               size == build->text_size && text == build->text_id;
+            sun = match && Mono3DS::MatchesSun(program_id, identity.revision, text);
+            LOG_INFO(Loader, "Mono3DS capture title={:016X} size={:X} text={:016X} "
+                             "base_match={} layout={}",
+                     static_cast<u64>(program_id), size, text, match, sun ? "Sun" : "universal");
+        }
+        bool oot = false;
+        if (program_id == Mono3DS::Oot::Title && overlay_ncch == &base_ncch &&
+            patch_result == ResultStatus::ErrorNotUsed &&
+            codeset->CodeSegment().addr == 0x100000 &&
+            overlay_ncch->exheader_header.codeset_info.text.code_size == Mono3DS::Oot::TextSize &&
+            code.size() >= Mono3DS::Oot::TextSize) {
+            oot = identity.text == Mono3DS::Oot::Fingerprint;
+            LOG_INFO(Loader, "Mono3DS Ocarina of Time AQEE profile match={}", oot);
+        }
         if (const auto* candidate = Mono3DS::FindProfile(program_id)) {
             const auto& profile = *candidate;
             const auto text_size = overlay_ncch->exheader_header.codeset_info.text.code_size;
-            const u64 id = text_size == profile.text_size && text_size <= code.size()
-                               ? Mono3DS::TextId({code.data(), profile.text_size})
-                               : 0;
+            const u64 id = text_size == profile.text_size ? identity.text : 0;
             Mono3DS::detector = {};
             if (overlay_ncch == &base_ncch && patch_result == ResultStatus::ErrorNotUsed &&
                 id == profile.text_id) {
@@ -259,7 +307,21 @@ ResultStatus AppLoader_NCCH::LoadExec(std::shared_ptr<Kernel::Process>& process)
         product_info.maker_code = overlay_ncch->ncch_header.maker_code;
         fs_user->RegisterProductInfo(process->process_id, product_info);
 
-        if (Mono3DS::detector.profile && program_id == Mono3DS::detector.profile->title) {
+        if (identity.title && patch_result == ResultStatus::ErrorNotUsed) {
+            Mono3DS::running_build = identity;
+            const auto profile = Mono3DS::ReadProfile(identity);
+            Mono3DS::ActivateProfile(profile ? &*profile : nullptr);
+        }
+        if (sun) {
+            Mono3DS::process_id = process->process_id;
+            Mono3DS::Sun::enabled = true;
+            Mono3DS::ClearPresentation();
+            Mono3DS::Sun::BeginPresentation();
+        } else if (oot) {
+            Mono3DS::process_id = process->process_id;
+            Mono3DS::Oot::enabled = true;
+            Mono3DS::ClearPresentation();
+        } else if (Mono3DS::detector.profile && program_id == Mono3DS::detector.profile->title) {
             Mono3DS::process_id = process->process_id;
             Mono3DS::refresh = true;
             Mono3DS::active = true;

@@ -6,6 +6,20 @@ body:
     attributes:
       value: Please omit games, keys, firmware, saves and private data. Redact paths and account names from any short log excerpt.
   - type: dropdown
+    id: area
+    attributes:
+      label: What went wrong?
+      options:
+        - Game compatibility
+        - Incorrect screen presentation
+        - Native menu defect
+        - Controller or touch input
+        - Performance
+        - Android frontend integration
+        - Other
+    validations:
+      required: true
+  - type: dropdown
     id: platform
     attributes:
       label: Platform
@@ -18,7 +32,7 @@ body:
     id: version
     attributes:
       label: Mono3DS release or build
-      placeholder: v0.2.3-alpha
+      placeholder: v0.4.0-preview
     validations:
       required: true
   - type: input
@@ -31,7 +45,7 @@ body:
   - type: input
     id: game
     attributes:
-      label: Game title, revision, language and selected layout if applicable
+      label: Game title, region, revision, language and selected layout if applicable
   - type: textarea
     id: steps
     attributes:

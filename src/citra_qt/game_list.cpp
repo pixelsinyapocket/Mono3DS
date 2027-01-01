@@ -21,6 +21,7 @@
 #include <QMessageBox>
 #include <QModelIndex>
 #include <QPainter>
+#include <QPushButton>
 #include <QScreen>
 #include <QStandardItem>
 #include <QStandardItemModel>
@@ -40,6 +41,9 @@
 #include "common/file_util.h"
 #include "common/logging/log.h"
 #include "common/settings.h"
+#include "core/frontend/mono_capture.h"
+#include "core/frontend/mono_oot.h"
+#include "core/frontend/mono_profile.h"
 #include "core/core.h"
 #include "core/file_sys/archive_extsavedata.h"
 #include "core/file_sys/archive_source_sd_savedata.h"
@@ -219,11 +223,14 @@ GameListSearchField::GameListSearchField(GameList* parent) : QWidget{parent} {
     button_filter_close = new QToolButton(this);
     button_filter_close->setText(QStringLiteral("X"));
     button_filter_close->setCursor(Qt::ArrowCursor);
-    button_filter_close->setStyleSheet(
-        QStringLiteral("QToolButton{ border: none; padding: 0px; color: "
-                       "#000000; font-weight: bold; background: #F0F0F0; }"
-                       "QToolButton:hover{ border: none; padding: 0px; color: "
-                       "#EEEEEE; font-weight: bold; background: #E81123}"));
+    setAttribute(Qt::WA_StyledBackground);
+    setStyleSheet(QStringLiteral(
+        "QWidget {background:#101b2b;color:#bad0e3;}"
+        "QLineEdit {background:#19273a;color:white;border:1px solid #334861;border-radius:7px;"
+        "padding:6px 9px;selection-background-color:#16675c;}"
+        "QLineEdit:focus {border-color:#63e6cc;}"
+        "QToolButton {background:#19273a;border:none;border-radius:5px;padding:6px;}"
+        "QToolButton:hover {background:#5f3241;}"));
     connect(button_filter_close, &QToolButton::clicked, parent, &GameList::OnFilterCloseClicked);
     layout_filter->setSpacing(10);
     layout_filter->addWidget(label_filter);
@@ -377,6 +384,21 @@ public:
                const QModelIndex& index) const override {
         QStyleOptionViewItem opt(option);
         initStyleOption(&opt, index);
+        const auto kind = index.data(GameListItem::TypeRole).value<GameListItemType>();
+        if (kind == GameListItemType::CustomDir) {
+            const auto leaf = QFileInfo(opt.text).fileName();
+            if (!leaf.isEmpty())
+                opt.text = leaf;
+            opt.icon = QIcon();
+            opt.features &= ~QStyleOptionViewItem::HasDecoration;
+            opt.font.setBold(true);
+            opt.palette.setColor(QPalette::Text, QColor(99, 230, 204));
+        } else if (kind == GameListItemType::Game &&
+                   index.data(GameListItemPath::FullPathRole).toString().endsWith(
+                       QStringLiteral(".nds"), Qt::CaseInsensitive)) {
+            opt.text = index.data(GameListItemPath::TitleRole).toString();
+            opt.font.setBold(true);
+        }
 
         QStyle* style = opt.widget ? opt.widget->style() : QApplication::style();
 
@@ -426,7 +448,18 @@ GameList::GameList(PlayTime::PlayTimeManager& play_time_manager_, GMainWindow* p
     tree_view->setSortingEnabled(true);
     tree_view->setEditTriggers(QHeaderView::NoEditTriggers);
     tree_view->setContextMenuPolicy(Qt::CustomContextMenu);
-    tree_view->setStyleSheet(QStringLiteral("QTreeView{ border: none; } QTreeView::item:selected { background: #2368aa; color: white; }"));
+    tree_view->setStyleSheet(QStringLiteral(
+        "QTreeView {border:none;background:#101b2b;alternate-background-color:#142134;color:#eaf3fc;"
+        "selection-background-color:#164447;selection-color:white;outline:none;}"
+        "QTreeView::item {padding:7px 4px;}"
+        "QTreeView::item:hover:!selected {background:#20354a;}"
+        "QTreeView::item:selected {background:#164447;color:white;border-bottom:1px solid #63e6cc;}"
+        "QScrollBar:vertical {background:#101b2b;width:12px;}"
+        "QScrollBar::handle:vertical {background:#42576e;min-height:24px;border-radius:5px;}"
+        "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0px;}"
+        "QHeaderView {background:#19273a;}"
+        "QHeaderView::section {background:#19273a;color:#bad0e3;font-weight:600;"
+        "border:none;padding:8px 4px;}"));
     tree_view->setItemDelegateForColumn(0, new CartridgeIconDelegate(tree_view));
     tree_view->header()->setContextMenuPolicy(Qt::CustomContextMenu);
     UpdateColumnVisibility();
@@ -493,6 +526,23 @@ void GameList::AddDirEntry(GameListDir* entry_items) {
 }
 
 void GameList::AddEntry(const QList<QStandardItem*>& entry_items, GameListDir* parent) {
+    // The library has a title ID only. Leave code verification to Properties and boot.
+    if (!entry_items.isEmpty()) {
+        auto* item = entry_items.front();
+        const u64 id = item->data(GameListItemPath::ProgramIdRole).toULongLong();
+        QString badge;
+        if (id == Mono3DS::pokemon_y.title)
+            badge = tr("Mono3DS · Playtested profile");
+        else if (id == Mono3DS::alpha_sapphire.title || id == Mono3DS::Oot::Title ||
+                 id == Mono3DS::SunTitle)
+            badge = tr("Mono3DS · Experimental profile");
+        if (!badge.isEmpty()) {
+            item->setData(badge, GameListItemPath::ProfileRole);
+            item->setToolTip(tr("A dedicated profile exists for specific revisions. "
+                                "Check Properties → Mono3DS for this executable. "
+                                "Playtesting refers to earlier builds."));
+        }
+    }
     parent->appendRow(entry_items);
 }
 
@@ -525,8 +575,13 @@ void GameList::ValidateEntry(const QModelIndex& item) {
         if (file_path.isEmpty())
             return;
         const QFileInfo file_info(file_path);
-        if (!file_info.exists() || file_info.isDir())
+        if (!file_info.exists() || file_info.isDir() || !file_info.isReadable()) {
+            QMessageBox::warning(this, tr("Game unavailable"),
+                tr("Check that the drive is connected and this file is readable. "
+                   "If the game moved, add its new folder.\n\n%1")
+                    .arg(QDir::toNativeSeparators(file_path)));
             return;
+        }
         // Users usually want to run a different game after closing one
         search_field->clear();
         emit GameChosen(file_path);
@@ -659,7 +714,7 @@ void GameList::PopupHeaderContextMenu(const QPoint& menu_location) {
 
     QMenu context_menu;
     static const QMap<QString, Settings::Setting<bool>*> columns{
-        {tr("Compatibility"), &UISettings::values.show_compat_column},
+        {tr("Emulation compatibility"), &UISettings::values.show_compat_column},
         {tr("Region"), &UISettings::values.show_region_column},
         {tr("File type"), &UISettings::values.show_type_column},
         {tr("Size"), &UISettings::values.show_size_column},
@@ -733,6 +788,10 @@ void ForEachVulkanCacheFile(u64 program_id, auto func) {
 void GameList::AddGamePopup(QMenu& context_menu, const QString& path, const QString& name,
                             u64 program_id, u64 extdata_id, Service::FS::MediaType media_type,
                             bool can_insert) {
+    if (path.endsWith(QStringLiteral(".nds"), Qt::CaseInsensitive)) {
+        context_menu.addAction(tr("Play Nintendo DS game"), this, [this, path] { emit GameChosen(path); });
+        return;
+    }
     QAction* favorite = context_menu.addAction(tr("Favorite"));
     bool is_inserted =
         can_insert && UISettings::values.inserted_cartridge.GetValue() == path.toStdString();
@@ -1145,7 +1204,10 @@ void GameList::changeEvent(QEvent* event) {
 
 void GameList::RetranslateUI() {
     item_model->setHeaderData(COLUMN_NAME, Qt::Horizontal, tr("Name"));
-    item_model->setHeaderData(COLUMN_COMPATIBILITY, Qt::Horizontal, tr("Compatibility"));
+    item_model->setHeaderData(COLUMN_COMPATIBILITY, Qt::Horizontal, tr("Emulation compatibility"));
+    item_model->setHeaderData(COLUMN_COMPATIBILITY, Qt::Horizontal,
+                              tr("Upstream Azahar ratings describe emulation. Mono3DS profile "
+                                 "availability is shown beside the game title."), Qt::ToolTipRole);
     item_model->setHeaderData(COLUMN_REGION, Qt::Horizontal, tr("Region"));
     item_model->setHeaderData(COLUMN_FILE_TYPE, Qt::Horizontal, tr("File type"));
     item_model->setHeaderData(COLUMN_SIZE, Qt::Horizontal, tr("Size"));
@@ -1214,7 +1276,7 @@ void GameList::LoadInterfaceLayout() {
 }
 
 const QStringList GameList::supported_file_extensions = {
-    QStringLiteral("3ds"),   QStringLiteral("3dsx"), QStringLiteral("app"),
+    QStringLiteral("nds"), QStringLiteral("3ds"),   QStringLiteral("3dsx"), QStringLiteral("app"),
     QStringLiteral("axf"),   QStringLiteral("bcci"), QStringLiteral("bcxi"),
     QStringLiteral("cci"),   QStringLiteral("cxi"),  QStringLiteral("elf"),
     QStringLiteral("z3dsx"), QStringLiteral("zcci"), QStringLiteral("zcxi")};
@@ -1319,24 +1381,33 @@ GameListPlaceholder::GameListPlaceholder(GMainWindow* parent) : QWidget{parent} 
     image = new QLabel;
     text = new QLabel;
     layout->setAlignment(Qt::AlignCenter);
-    image->setPixmap(QIcon::fromTheme(QStringLiteral("plus_folder")).pixmap(200));
-
-    text->setText(tr("Double-click to add a new folder to the application list"));
+    image->setPixmap(QIcon(QStringLiteral(":/icons/default/mono3ds.png")).pixmap(88));
+    text->setText(tr("Your Mono3DS library"));
     QFont font = text->font();
-    font.setPointSize(20);
+    font.setPointSize(15);
+    font.setBold(true);
     text->setFont(font);
     text->setAlignment(Qt::AlignHCenter);
     image->setAlignment(Qt::AlignHCenter);
 
     layout->addWidget(image);
     layout->addWidget(text);
+    auto* help = new QLabel(tr("Add the folder containing your games.\n"
+                               "Press A to browse or Select for the controller guide."), this);
+    help->setAlignment(Qt::AlignCenter);
+    help->setWordWrap(true);
+    layout->addWidget(help);
+    auto* add = new QPushButton(tr("Choose game folder"), this);
+    add->setStyleSheet(QStringLiteral("padding:8px 16px;background:#1765a5;color:white;border-radius:7px;"));
+    connect(add, &QPushButton::clicked, this, &GameListPlaceholder::AddDirectory);
+    layout->addWidget(add, 0, Qt::AlignHCenter);
     setLayout(layout);
 }
 
 GameListPlaceholder::~GameListPlaceholder() = default;
 
 void GameListPlaceholder::onUpdateThemedIcons() {
-    image->setPixmap(QIcon::fromTheme(QStringLiteral("plus_folder")).pixmap(200));
+    image->setPixmap(QIcon(QStringLiteral(":/icons/default/mono3ds.png")).pixmap(88));
 }
 
 void GameListPlaceholder::mouseDoubleClickEvent([[maybe_unused]] QMouseEvent* event) {

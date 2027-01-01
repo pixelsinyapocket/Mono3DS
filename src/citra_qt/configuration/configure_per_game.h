@@ -23,6 +23,7 @@ class ConfigureGraphics;
 class ConfigureSystem;
 class ConfigureDebug;
 class ConfigureCheats;
+class MonoProfileEditor;
 
 class QGraphicsScene;
 class QStandardItem;
@@ -67,6 +68,7 @@ private:
     QGraphicsScene* scene;
 
     std::unique_ptr<QtConfig> game_config;
+    MonoProfileEditor* profile_editor{};
 
     Core::System& system;
 

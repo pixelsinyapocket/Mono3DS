@@ -76,6 +76,8 @@ add_library(citra_qt STATIC EXCLUDE_FROM_ALL
     configuration/configure_per_game.cpp
     configuration/configure_per_game.h
     configuration/configure_per_game.ui
+    configuration/mono_profile_editor.cpp
+    configuration/mono_profile_editor.h
     configuration/configure_storage.cpp
     configuration/configure_storage.h
     configuration/configure_storage.ui

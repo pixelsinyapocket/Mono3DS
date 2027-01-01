@@ -3,6 +3,9 @@
 // Refer to the misc/licenses/gplv2.txt file included.
 
 #include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <chrono>
 #include <string>
 #include <vector>
 #include <glad/glad.h>
@@ -80,6 +83,32 @@ GLuint LoadShader(std::string_view source, GLenum type, const std::string& debug
         LOG_ERROR(Render_OpenGL, "Error compiling {} shader {}:\nNo log produced.", debug_type,
                   debug_name);
     }
+#ifdef MONO3DS_H36S
+    if (type == GL_VERTEX_SHADER && source.size() >= 35000 && result == GL_TRUE) {
+        auto occurrences = [source](std::string_view token) {
+            unsigned count=0;
+            for (size_t i=0; (i=source.find(token,i))!=std::string_view::npos; i+=token.size()) ++count;
+            return count;
+        };
+        const auto mul=occurrences("sanitize_mul(");
+        const auto indexed=occurrences("get_offset_register(");
+        std::fprintf(stderr,"[Mono3DS D41] VS detail handle=%u sanitized_calls=%u indexed_reads=%u branches=%u dispatch=%u loops=%u\n",
+            shader_id,mul ? mul-1:0,indexed ? indexed-1:0,occurrences("if ("),occurrences("switch (jmp_to"),occurrences("for ("));
+        static unsigned captured{};
+        if (captured<5 && std::getenv("MONO3DS_CAPTURE_VS")) {
+            const auto start=std::chrono::steady_clock::now();
+            char path[96];
+            std::snprintf(path,sizeof(path),"d41-shaders/stage-%u-%u.vert",++captured,shader_id);
+            if (auto* file=std::fopen(path,"wbx")) {
+                const bool written=std::fwrite(preamble.data(),1,preamble.size(),file)==preamble.size() &&
+                                   std::fwrite(source.data(),1,source.size(),file)==source.size();
+                const int closed=std::fclose(file);
+                std::fprintf(stderr,"[Mono3DS D41] VS capture %s ok=%d write_ms=%.2f\n",path,int(written&&!closed),
+                    std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+            }
+        }
+    }
+#endif
     return shader_id;
 }
 
@@ -100,7 +129,9 @@ GLuint LoadProgram(bool separable_program, std::span<const GLuint> shaders,
         glProgramParameteri(program_id, GL_PROGRAM_SEPARABLE, GL_TRUE);
     }
 
+#ifndef MONO3DS_H36S
     glProgramParameteri(program_id, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+#endif
     glLinkProgram(program_id);
 
     // Check the program

@@ -20,6 +20,8 @@ public:
     GLuint GetHandle() const;
     GLsizeiptr GetSize() const;
 
+    GLintptr Position() const { return buffer_pos; }
+
     /*
      * Allocates a linear chunk of memory in the GPU buffer with at least "size" bytes
      * and the optional alignment requirement.

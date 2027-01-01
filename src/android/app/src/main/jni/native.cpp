@@ -17,6 +17,7 @@
 #include <core/hle/service/cfg/cfg.h>
 #include "audio_core/dsp_interface.h"
 #include "common/arch.h"
+#include "core/frontend/mono_capture.h"
 #include "core/frontend/mono_panel.h"
 
 #if CITRA_ARCH(arm64)
@@ -42,6 +43,8 @@
 #include "core/frontend/applets/default_applets.h"
 #include "core/frontend/camera/factory.h"
 #include "core/hle/service/am/am.h"
+#include "core/loader/ncch.h"
+#include "core/frontend/mono_presentation.h"
 #include "core/hle/service/fs/archive.h"
 #include "core/hle/service/nfc/nfc.h"
 #include "core/hw/unique_data.h"
@@ -593,6 +596,52 @@ void Java_org_citra_citra_1emu_NativeLibrary_updateFramebuffer([[maybe_unused]] 
     if (system.IsPoweredOn()) {
         system.GPU().Renderer().UpdateCurrentFramebufferLayout(is_portrait_mode);
     }
+}
+
+jstring Java_org_citra_citra_1emu_NativeLibrary_monoProfile(
+    JNIEnv* env, jclass, jstring source, jstring operation, jstring body) {
+    auto loader = Loader::GetLoader(GetJString(env, source));
+    if (!loader || (loader->GetFileType() != Loader::FileType::CCI &&
+                    loader->GetFileType() != Loader::FileType::CXI))
+        return nullptr;
+    const auto id = static_cast<Loader::AppLoader_NCCH&>(*loader).InspectPresentationBuild();
+    if (!id.title || !id.text)
+        return nullptr;
+    const auto path = Mono3DS::ProfilePath(id.title);
+    const auto op = GetJString(env, operation);
+    if (op == "read") {
+        if (auto saved = Mono3DS::ReadProfile(id))
+            return ToJString(env, std::string(saved->community ? "Community\n" : "Custom\n") +
+                                      saved->Encode());
+        Mono3DS::PresentationProfile draft;
+        draft.name = "My presentation";
+        draft.author = "Local";
+        draft.version = "1.0";
+        draft.builds.push_back(id);
+        for (size_t i = 0; i < Mono3DS::Count; ++i)
+            draft.values[i] = Mono3DS::options[i].GetDefault();
+        const auto label = Mono3DS::MatchesSun(id.title, id.revision, id.text)
+                               ? "Pok\u00e9mon Sun (experimental)\n" : "Built-in defaults\n";
+        return ToJString(env, std::string(label) + draft.Encode());
+    }
+    if (op == "reset")
+        return !FileUtil::Exists(path) || FileUtil::Delete(path) ? ToJString(env, "") : nullptr;
+    const auto profile = Mono3DS::ParseProfile(GetJString(env, body));
+    if (!profile || !profile->Supports(id))
+        return nullptr;
+    const auto canonical = profile->Encode();
+    if (canonical.size() > Mono3DS::MaxProfileBytes)
+        return nullptr;
+    if (op == "custom" || op == "community") {
+        FileUtil::CreateFullPath(path);
+        const auto data = op + "\n" + canonical;
+        if (FileUtil::WriteStringToFile(false, path, data) != data.size())
+            return nullptr;
+        const auto saved = Mono3DS::ReadProfile(id);
+        if (!saved || saved->Encode() != canonical)
+            return nullptr;
+    }
+    return ToJString(env, canonical);
 }
 
 void Java_org_citra_citra_1emu_NativeLibrary_toggleMonoCursor(JNIEnv*, jclass) {

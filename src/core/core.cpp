@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "video_core/renderer_opengl/h36s_timing.h"
 #include <stdexcept>
 #include <utility>
 #include <boost/serialization/array.hpp>
@@ -32,6 +33,10 @@
 #include "core/dumping/backend.h"
 #include "core/file_sys/ncch_container.h"
 #include "core/frontend/image_interface.h"
+#include "core/frontend/mono_oot.h"
+#include "core/frontend/mono_sun.h"
+#include "core/frontend/mono_capture.h"
+#include "core/frontend/mono_presentation.h"
 #include "core/frontend/mono_profile.h"
 #ifdef ENABLE_GDBSTUB
 #include "core/gdbstub/gdbstub.h"
@@ -107,6 +112,7 @@ static void ExecuteCore(ARM_Interface& core, Kernel::Thread* thread, bool tight_
     }
 #endif
     if (tight_loop) {
+        H36_TIME(execute);
         core.Run();
     } else {
         core.Step();
@@ -801,12 +807,20 @@ void System::RegisterImageInterface(std::shared_ptr<Frontend::ImageInterface> im
 void System::Shutdown(bool is_deserializing) {
     Settings::values.mono_overlay = false;
     Mono3DS::ClearPresentation();
+    Mono3DS::Oot::detector = {};
+    Mono3DS::Sun::detector = {};
+    Mono3DS::Sun::scene = Mono3DS::Sun::Scene::Unknown;
     // Reclassify the restored process from fresh samples, retaining only its verified profile.
     const auto* profile = is_deserializing ? Mono3DS::detector.profile : nullptr;
     Mono3DS::detector = {};
     Mono3DS::detector.profile = profile;
     Mono3DS::refresh = is_deserializing && Mono3DS::active.load();
     if (!is_deserializing) {
+        Mono3DS::Oot::enabled = false;
+        Mono3DS::running_build = {};
+        Mono3DS::ActivateProfile(nullptr);
+        Mono3DS::touch_crop = 0;
+        Mono3DS::Sun::enabled = false;
         Mono3DS::process_id = 0;
         Mono3DS::active = false;
     }
@@ -1049,6 +1063,40 @@ void System::serialize(Archive& ar, const unsigned int file_version) {
         gpu->SetInterruptHandler([gsp](Service::GSP::InterruptId interrupt_id, u64 wait_delay_ns) {
             gsp->SignalInterrupt(interrupt_id, wait_delay_ns);
         });
+
+        // A state restores a different kernel process list without LoadExec.
+        // Resolve the owner anew and verify its serialized text before sampling.
+        const auto* gen6 = Mono3DS::detector.profile;
+        if (Mono3DS::Sun::enabled || (Mono3DS::active && gen6)) {
+            Mono3DS::process_id = 0;
+            constexpr auto sun = Mono3DS::FindCaptureBuild(Mono3DS::SunTitle);
+            const bool is_sun = Mono3DS::Sun::enabled;
+            const u64 expected_title = is_sun ? sun->title : gen6->title;
+            const u32 expected_size = is_sun ? sun->text_size : gen6->text_size;
+            const u64 expected_text = is_sun ? sun->text_id : gen6->text_id;
+            for (const auto& owner : kernel->GetProcessList()) {
+                if (!owner || !owner->codeset)
+                    continue;
+                const auto& image = *owner->codeset;
+                if (image.program_id == expected_title && image.CodeSegment().addr == 0x100000 &&
+                    image.CodeSegment().offset == 0 && image.memory.size() >= expected_size &&
+                    Mono3DS::TextId({image.memory.data(), expected_size}) == expected_text) {
+                    Mono3DS::process_id = owner->process_id;
+                    break;
+                }
+            }
+            Mono3DS::layout_dirty = true;
+            if (!Mono3DS::process_id) {
+                Mono3DS::active = false;
+                Mono3DS::refresh = false;
+                Mono3DS::detector.profile = nullptr;
+                LOG_WARNING(Core, "Mono3DS state did not match the verified executable");
+            } else {
+                if (is_sun)
+                    Mono3DS::Sun::BeginPresentation();
+                LOG_INFO(Core, "Mono3DS restored {:016X} PID {}", expected_title, Mono3DS::process_id);
+            }
+        }
 
         // Apply per program settings and switch the shader cache to the title running when the
         // savestate was created.

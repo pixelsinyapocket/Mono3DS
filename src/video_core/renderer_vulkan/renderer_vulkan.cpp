@@ -820,14 +820,14 @@ void RendererVulkan::ReloadPipeline(Settings::StereoRenderOption render_3d) {
 }
 
 void RendererVulkan::DrawSingleScreen(u32 screen_id, float x, float y, float w, float h,
-                                      Layout::DisplayOrientation orientation, bool minimap) {
+                                      Layout::DisplayOrientation orientation, const Layout::FramebufferLayout* bottom) {
     const ScreenInfo& screen_info = screen_infos[screen_id];
     auto texcoords = draw_info.layer == 2 ? Common::Rectangle<float>{0.f,
         static_cast<float>(menu_texture.height) / Mono3DS::MenuImage::max_height,
         static_cast<float>(menu_texture.width) / Mono3DS::MenuImage::max_width, 0.f}
                                                 : screen_info.texcoords;
-    if (minimap)
-        texcoords = Layout::FramebufferLayout::MapUV(texcoords);
+    if (bottom)
+        texcoords = bottom->BottomUV(texcoords);
 
     std::array<ScreenRectVertex, 4> vertices;
     switch (orientation) {
@@ -1058,7 +1058,7 @@ void RendererVulkan::DrawBottomScreen(const Layout::FramebufferLayout& layout,
             return;
         }
         DrawSingleScreen(2, bottom_screen_left, bottom_screen_top, bottom_screen_width,
-                         bottom_screen_height, orientation, layout.minimap);
+                         bottom_screen_height, orientation, &layout);
 
         break;
     }

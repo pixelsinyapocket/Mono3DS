@@ -3,6 +3,9 @@
 // Refer to the LICENSE.txt file included.
 
 #include <string_view>
+#ifdef MONO3DS_H36S
+#include "video_core/renderer_opengl/h36s_timing.h"
+#endif
 #include <fmt/format.h>
 
 #include "video_core/pica/regs_rasterizer.h"
@@ -339,74 +342,98 @@ static std::string GetGSCommonSource(const PicaGSConfigState& state,
         out += fmt::format("in vec4 vs_out_attr{}[];\n", i);
     }
 
-    out += R"(
+#ifdef MONO3DS_H36S
+    const bool direct = H36Timing::direct_stage;
+#else
+    constexpr bool direct = false;
+#endif
+    if (!direct) {
+        out += R"(
 struct Vertex {
 )";
-    out += fmt::format("    vec4 attributes[{}];\n", state.gs_output_attributes_count);
-    out += "};\n\n";
-
+        out += fmt::format("    vec4 attributes[{}];\n", state.gs_output_attributes_count);
+        out += "};\n\n";
+    
+    }
+    unsigned vertex = 0;
     const auto semantic_maps = state.GetSemanticMaps();
 
     const auto semantic =
-        [&state, &semantic_maps](VSOutputAttributes::Semantic slot_semantic) -> std::string {
+        [&](VSOutputAttributes::Semantic slot_semantic) -> std::string {
         const u32 slot = static_cast<u32>(slot_semantic);
         const u32 attrib = semantic_maps[slot].attribute_index;
         const u32 comp = semantic_maps[slot].component_index;
         if (attrib < state.gs_output_attributes_count) {
+            if (direct)
+                return fmt::format("vs_out_attr{}[{}].{}", attrib, vertex, "xyzw"[comp]);
             return fmt::format("vtx.attributes[{}].{}", attrib, "xyzw"[comp]);
         }
         return "1.0";
     };
 
-    out += "vec4 GetVertexQuaternion(Vertex vtx) {\n";
-    out += "    return vec4(" + semantic(VSOutputAttributes::QUATERNION_X) + ", " +
-           semantic(VSOutputAttributes::QUATERNION_Y) + ", " +
-           semantic(VSOutputAttributes::QUATERNION_Z) + ", " +
-           semantic(VSOutputAttributes::QUATERNION_W) + ");\n";
-    out += "}\n\n";
-
-    out += "void EmitVtx(Vertex vtx, bool quats_opposite) {\n";
-    out += "    vec4 vtx_pos = vec4(" + semantic(VSOutputAttributes::POSITION_X) + ", " +
-           semantic(VSOutputAttributes::POSITION_Y) + ", " +
-           semantic(VSOutputAttributes::POSITION_Z) + ", " +
-           semantic(VSOutputAttributes::POSITION_W) + ");\n";
-    out += "    vtx_pos = SanitizeVertex(vtx_pos);\n";
-    out += "    if (flip_viewport) {\n";
-    out += "        vtx_pos.y = -vtx_pos.y;\n";
-    out += "    }\n";
-    out += PositionOutput;
-    if (extra.use_clip_planes) {
-        out += "    gl_ClipDistance[0] = -vtx_pos.z;\n"; // fixed PICA clipping plane z <= 0
-        out += "    if (enable_clip1) {\n";
-        out += "        gl_ClipDistance[1] = dot(clip_coef, vtx_pos);\n";
-        out += "    } else {\n";
-        out += "        gl_ClipDistance[1] = 0.0;\n";
-        out += "    }\n\n";
+    const auto quaternion = [&] {
+        return "vec4(" + semantic(VSOutputAttributes::QUATERNION_X) + ", " +
+               semantic(VSOutputAttributes::QUATERNION_Y) + ", " +
+               semantic(VSOutputAttributes::QUATERNION_Z) + ", " +
+               semantic(VSOutputAttributes::QUATERNION_W) + ")";
+    };
+    if (direct) {
+        out += "void main() {\n    vec4 reference_quat = " + quaternion() + ";\n";
+    } else {
+        out += "vec4 GetVertexQuaternion(Vertex vtx) {\n    return " + quaternion() + ";\n}\n\n";
     }
+    for (; vertex < (direct ? 3u : 1u); ++vertex) {
+        out += direct ? "    {\n" : "void EmitVtx(Vertex vtx, bool quats_opposite) {\n";
+        out += "    vec4 vtx_pos = vec4(" + semantic(VSOutputAttributes::POSITION_X) + ", " +
+               semantic(VSOutputAttributes::POSITION_Y) + ", " +
+               semantic(VSOutputAttributes::POSITION_Z) + ", " +
+               semantic(VSOutputAttributes::POSITION_W) + ");\n";
+        out += "    vtx_pos = SanitizeVertex(vtx_pos);\n";
+        out += "    if (flip_viewport) {\n";
+        out += "        vtx_pos.y = -vtx_pos.y;\n";
+        out += "    }\n";
+        out += PositionOutput;
+        if (extra.use_clip_planes) {
+            out += "    gl_ClipDistance[0] = -vtx_pos.z;\n"; // fixed PICA clipping plane z <= 0
+            out += "    if (enable_clip1) {\n";
+            out += "        gl_ClipDistance[1] = dot(clip_coef, vtx_pos);\n";
+            out += "    } else {\n";
+            out += "        gl_ClipDistance[1] = 0.0;\n";
+            out += "    }\n\n";
+        }
 
-    out += "    vec4 vtx_quat = GetVertexQuaternion(vtx);\n";
-    out += "    normquat = mix(vtx_quat, -vtx_quat, bvec4(quats_opposite));\n\n";
+        if (direct) {
+            out += "    vec4 vtx_quat = " + (vertex ? quaternion() : std::string("reference_quat")) + ";\n";
+            out += vertex ? "    bool quats_opposite = dot(reference_quat, vtx_quat) < 0.0;\n"
+                          : "    bool quats_opposite = false;\n";
+        } else {
+            out += "    vec4 vtx_quat = GetVertexQuaternion(vtx);\n";
+        }
+        out += "    normquat = mix(vtx_quat, -vtx_quat, bvec4(quats_opposite));\n\n";
 
-    out += "    vec4 vtx_color = vec4(" + semantic(VSOutputAttributes::COLOR_R) + ", " +
-           semantic(VSOutputAttributes::COLOR_G) + ", " + semantic(VSOutputAttributes::COLOR_B) +
-           ", " + semantic(VSOutputAttributes::COLOR_A) + ");\n";
-    out += "    primary_color = min(abs(vtx_color), vec4(1.0));\n\n";
+        out += "    vec4 vtx_color = vec4(" + semantic(VSOutputAttributes::COLOR_R) + ", " +
+               semantic(VSOutputAttributes::COLOR_G) + ", " + semantic(VSOutputAttributes::COLOR_B) +
+               ", " + semantic(VSOutputAttributes::COLOR_A) + ");\n";
+        out += "    primary_color = min(abs(vtx_color), vec4(1.0));\n\n";
 
-    out += "    texcoord0 = vec2(" + semantic(VSOutputAttributes::TEXCOORD0_U) + ", " +
-           semantic(VSOutputAttributes::TEXCOORD0_V) + ");\n";
-    out += "    texcoord1 = vec2(" + semantic(VSOutputAttributes::TEXCOORD1_U) + ", " +
-           semantic(VSOutputAttributes::TEXCOORD1_V) + ");\n\n";
+        out += "    texcoord0 = vec2(" + semantic(VSOutputAttributes::TEXCOORD0_U) + ", " +
+               semantic(VSOutputAttributes::TEXCOORD0_V) + ");\n";
+        out += "    texcoord1 = vec2(" + semantic(VSOutputAttributes::TEXCOORD1_U) + ", " +
+               semantic(VSOutputAttributes::TEXCOORD1_V) + ");\n\n";
 
-    out += "    texcoord0_w = " + semantic(VSOutputAttributes::TEXCOORD0_W) + ";\n";
-    out += "    view = vec3(" + semantic(VSOutputAttributes::VIEW_X) + ", " +
-           semantic(VSOutputAttributes::VIEW_Y) + ", " + semantic(VSOutputAttributes::VIEW_Z) +
-           ");\n\n";
+        out += "    texcoord0_w = " + semantic(VSOutputAttributes::TEXCOORD0_W) + ";\n";
+        out += "    view = vec3(" + semantic(VSOutputAttributes::VIEW_X) + ", " +
+               semantic(VSOutputAttributes::VIEW_Y) + ", " + semantic(VSOutputAttributes::VIEW_Z) +
+               ");\n\n";
 
-    out += "    texcoord2 = vec2(" + semantic(VSOutputAttributes::TEXCOORD2_U) + ", " +
-           semantic(VSOutputAttributes::TEXCOORD2_V) + ");\n\n";
+        out += "    texcoord2 = vec2(" + semantic(VSOutputAttributes::TEXCOORD2_U) + ", " +
+               semantic(VSOutputAttributes::TEXCOORD2_V) + ");\n\n";
 
-    out += "    EmitVertex();\n";
-    out += "}\n";
+        out += "    EmitVertex();\n";
+        out += "}\n";
+
+    }
+    if (direct) return out + "    EndPrimitive();\n}\n";
 
     out += R"(
 bool AreQuaternionsOpposite(vec4 qa, vec4 qb) {
@@ -440,6 +467,9 @@ layout(triangle_strip, max_vertices = 3) out;
 )";
 
     out += GetGSCommonSource(config.state, extra);
+#ifdef MONO3DS_H36S
+    if (H36Timing::direct_stage) return out;
+#endif
 
     out += R"(
 void main() {

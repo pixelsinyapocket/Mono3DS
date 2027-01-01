@@ -2,6 +2,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
+#include "video_core/renderer_opengl/h36s_timing.h"
 #include <csignal>
 #include <cstring>
 #include <dynarmic/interface/A32/a32.h>
@@ -332,6 +333,13 @@ std::shared_ptr<Memory::PageTable> ARM_Dynarmic::GetPageTable() const {
 }
 
 void ARM_Dynarmic::SetPageTable(const std::shared_ptr<Memory::PageTable>& page_table) {
+#ifdef MONO3DS_H36S
+    // Azahar #3013 (GPL-3.0-or-later): preserve initial JIT creation.
+    if (jit && current_page_table == page_table) {
+        ++H36Timing::times.avoided;
+        return;
+    }
+#endif
     current_page_table = page_table;
     ThreadContext ctx{};
     if (jit) {

@@ -411,6 +411,7 @@ private:
     struct Pointer {
         unsigned idle{};
         u32 previous{}, captured{};
+        bool peek_down{};
         bool Route(u32& keys, Input::ButtonDevice* peek, Input::AnalogDevice* stick);
     } pointer;
     std::unique_ptr<Input::ButtonDevice> peek_button;

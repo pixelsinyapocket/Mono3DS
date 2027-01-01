@@ -26,6 +26,7 @@ constexpr u32 SaveStateSlotCount = 11; // Maximum count of savestate slots
 
 std::vector<SaveStateInfo> ListSaveStates(u64 program_id, u64 movie_id);
 
+bool SaveStateExists(u64 program_id, u64 movie_id, u32 slot);
 SaveStateInfo GetSaveStateInfo(u64 program_id, u64 movie_id, u32 slot);
 
 } // namespace Core

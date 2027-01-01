@@ -23,6 +23,7 @@ public:
 
     void Reload();
     void Save();
+    bool IsNewInstallation() const { return new_installation; }
     QString UnavailableStorage(bool sd) const;
 
     static const std::array<int, Settings::NativeButton::NumButtons> default_buttons;
@@ -138,6 +139,7 @@ private:
     ConfigType type;
     std::unique_ptr<QSettings> qt_config;
     std::string qt_config_loc;
+    bool new_installation{};
     bool global;
     QString missing_nand, missing_sdmc;
 };

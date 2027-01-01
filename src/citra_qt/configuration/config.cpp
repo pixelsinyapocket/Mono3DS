@@ -123,6 +123,7 @@ void QtConfig::Initialize(const std::string& config_name) {
         break;
     }
 
+    new_installation = global && !FileUtil::Exists(qt_config_loc);
     FileUtil::CreateFullPath(qt_config_loc);
     qt_config =
         std::make_unique<QSettings>(QString::fromStdString(qt_config_loc), QSettings::IniFormat);

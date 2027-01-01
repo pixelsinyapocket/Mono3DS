@@ -119,6 +119,8 @@ add_library(citra_core STATIC EXCLUDE_FROM_ALL
     frontend/camera/interface.h
     frontend/emu_window.cpp
     frontend/emu_window.h
+    frontend/mono_presentation.cpp
+    frontend/mono_presentation.h
     frontend/framebuffer_layout.cpp
     frontend/framebuffer_layout.h
     frontend/image_interface.cpp

@@ -3,6 +3,7 @@
 // Refer to the LICENSE.txt file included.
 
 #include <boost/hana/string.hpp>
+#include <cstdlib>
 
 #include "citra_libretro/core_settings.h"
 #include "citra_libretro/environment.h"
@@ -211,7 +212,11 @@ static constexpr retro_core_option_v2_definition option_definitions[] = {
             { "Old 3DS", "Original 3DS" },
             { nullptr, nullptr }
         },
+#ifdef MONO3DS_H36S
+        "Old 3DS"
+#else
         "New 3DS"
+#endif
     },
     {
         config::system::region_value,
@@ -290,7 +295,11 @@ static constexpr retro_core_option_v2_definition option_definitions[] = {
             { "frontend", "Frontend" },
             { nullptr, nullptr }
         },
+#ifdef MONO3DS_H36S
+        "none"
+#else
         "auto"
+#endif
     },
 
     // Graphics Category
@@ -363,6 +372,16 @@ static constexpr retro_core_option_v2_definition option_definitions[] = {
         config::enabled
     },
     {
+#ifdef MONO3DS_H36S
+        config::graphics::use_disk_shader_cache,
+        "Shader Cache (RAM only)",
+        "Shader Cache",
+        "Reuse programs in memory. Disk binaries are bypassed on the H36S.",
+        nullptr,
+        config::category::graphics,
+        {{ config::disabled, "Disk cache disabled" }, { nullptr, nullptr }},
+        config::disabled
+#else
         config::graphics::use_disk_shader_cache,
         "Hardware Shader Cache",
         "Shader Cache",
@@ -375,6 +394,7 @@ static constexpr retro_core_option_v2_definition option_definitions[] = {
             { nullptr, nullptr }
         },
         config::enabled
+#endif
     },
     {
         config::graphics::resolution_factor,
@@ -386,6 +406,7 @@ static constexpr retro_core_option_v2_definition option_definitions[] = {
         config::category::graphics,
         {
             { "1", "1x (Native 400x240)" },
+#ifndef MONO3DS_H36S
             { "2", "2x (800x480)" },
             { "3", "3x (1200x720)" },
             { "4", "4x (1600x960)" },
@@ -403,6 +424,7 @@ static constexpr retro_core_option_v2_definition option_definitions[] = {
             { "16", "16x (6400x3840)" },
             { "17", "17x (6800x4080)" },
             { "18", "18x (7200x4320)" },
+#endif
             { nullptr, nullptr }
         },
         "1"
@@ -480,13 +502,20 @@ static constexpr retro_core_option_v2_definition option_definitions[] = {
         nullptr,
         config::category::layout,
         {
+#ifdef MONO3DS_H36S
+            { "mono3ds", "Mono3DS Automatic" },
+#endif
             { "default", "Default Top-Bottom" },
             { "single_screen", "Single Screen Only" },
             { "large_screen", "Large Screen, Small Screen" },
             { "side_by_side", "Side by Side" },
             { nullptr, nullptr }
         },
+#ifdef MONO3DS_H36S
+        "mono3ds"
+#else
         "default"
+#endif
     },
     {
         config::layout::swap_screen,
@@ -637,7 +666,11 @@ static constexpr retro_core_option_v2_definition option_definitions[] = {
             { "c_stick", "C-Stick" },
             { nullptr, nullptr }
         },
+#ifdef MONO3DS_H36S
+        "c_stick"
+#else
         "c_stick_and_touchscreen"
+#endif
     },
     {
         config::input::analog_deadzone,
@@ -707,7 +740,11 @@ static constexpr retro_core_option_v2_definition option_definitions[] = {
             { config::disabled, "Disabled" },
             { nullptr, nullptr }
         },
+#ifdef MONO3DS_H36S
+        config::disabled
+#else
         config::enabled
+#endif
     },
     {
         config::input::motion_sensitivity,
@@ -903,7 +940,11 @@ static Service::CFG::SystemLanguage GetLanguageValue(const std::string& name) {
 
 static void ParseSystemOptions(void) {
     Settings::values.is_new_3ds =
+#ifdef MONO3DS_H36S
+        LibRetro::FetchVariable(config::system::is_new_3ds, "Old 3DS") == "New 3DS";
+#else
         LibRetro::FetchVariable(config::system::is_new_3ds, "New 3DS") == "New 3DS";
+#endif
 
     Settings::values.region_value =
         GetRegionValue(LibRetro::FetchVariable(config::system::region_value, "Auto"));
@@ -924,7 +965,11 @@ static void ParseAudioOptions(void) {
     Settings::values.audio_emulation =
         GetAudioEmulation(LibRetro::FetchVariable(config::audio::audio_emulation, "hle"));
 
+#ifdef MONO3DS_H36S
+    auto input_type = LibRetro::FetchVariable(config::audio::input_type, "none");
+#else
     auto input_type = LibRetro::FetchVariable(config::audio::input_type, "auto");
+#endif
     if (input_type == "none") {
         Settings::values.input_type = AudioCore::InputType::Null;
     } else if (input_type == "static_noise") {
@@ -972,7 +1017,11 @@ static Settings::GraphicsAPI GetGraphicsAPI(const std::string& name) {
         return Settings::GraphicsAPI::OpenGL;
 #endif
     // Auto selection
+#ifdef MONO3DS_H36S
+    return Settings::GraphicsAPI::OpenGL;
+#else
     return LibRetro::GetPreferredRenderer();
+#endif
 }
 
 static void ParseGraphicsOptions(void) {
@@ -994,12 +1043,25 @@ static void ParseGraphicsOptions(void) {
         LibRetro::FetchVariable(config::graphics::shaders_accurate_mul, config::enabled) ==
         config::enabled;
 
+#ifdef MONO3DS_H36S
+    // Only the D20 launcher opts into the existing ARM64 PICA vertex JIT.
+    // Keep rasterization and fragment shaders on GLES.
+    if (std::getenv("MONO3DS_ARM_VERTEX") && Settings::values.use_shader_jit.GetValue())
+        Settings::values.use_hw_shader = false;
+    // D10: restoring binaries on the GE8300 blocked the render thread for seconds.
+    Settings::values.use_disk_shader_cache = false;
+#else
     Settings::values.use_disk_shader_cache =
         LibRetro::FetchVariable(config::graphics::use_disk_shader_cache, config::enabled) ==
         config::enabled;
+#endif
 
+#ifdef MONO3DS_H36S
+    Settings::values.resolution_factor = 1;
+#else
     auto resolution = LibRetro::FetchVariable(config::graphics::resolution_factor, "1");
     Settings::values.resolution_factor = std::stoi(resolution);
+#endif
 
     Settings::values.texture_filter =
         GetTextureFilter(LibRetro::FetchVariable(config::graphics::texture_filter, "none"));
@@ -1015,6 +1077,10 @@ static void ParseGraphicsOptions(void) {
 }
 
 static Settings::LayoutOption GetLayoutOption(const std::string& name) {
+#ifdef MONO3DS_H36S
+    if (name == "mono3ds")
+        return Settings::LayoutOption::Mono3DS;
+#endif
     if (name == "single_screen" || name == "Single Screen Only")
         return Settings::LayoutOption::SingleScreen;
     if (name == "large_screen" || name == "Large Screen, Small Screen")
@@ -1042,7 +1108,11 @@ static Settings::StereoRenderOption GetStereoRenderOption(const std::string& nam
 
 static void ParseLayoutOptions(void) {
     Settings::values.layout_option =
+#ifdef MONO3DS_H36S
+        GetLayoutOption(LibRetro::FetchVariable(config::layout::layout_option, "mono3ds"));
+#else
         GetLayoutOption(LibRetro::FetchVariable(config::layout::layout_option, "default"));
+#endif
 
     Settings::values.render_3d =
         GetStereoRenderOption(LibRetro::FetchVariable(config::layout::render_3d, "off"));
@@ -1113,7 +1183,11 @@ static LibRetro::CStickFunction GetAnalogFunction(const std::string& name) {
 
 static void ParseInputOptions(void) {
     LibRetro::settings.analog_function = GetAnalogFunction(
+#ifdef MONO3DS_H36S
+        LibRetro::FetchVariable(config::input::analog_function, "c_stick"));
+#else
         LibRetro::FetchVariable(config::input::analog_function, "c_stick_and_touchscreen"));
+#endif
 
     if (LibRetro::settings.analog_function != LibRetro::CStickFunction::Touchscreen) {
         Settings::values.current_input_profile.analogs[1] = "axis:1,joystick:0,engine:libretro";
@@ -1137,7 +1211,11 @@ static void ParseInputOptions(void) {
         config::enabled;
 
     LibRetro::settings.enable_motion =
+#ifdef MONO3DS_H36S
+        LibRetro::FetchVariable(config::input::enable_motion, config::disabled) == config::enabled;
+#else
         LibRetro::FetchVariable(config::input::enable_motion, config::enabled) == config::enabled;
+#endif
     auto motion_sens = LibRetro::FetchVariable(config::input::motion_sensitivity, "1.0");
     LibRetro::settings.motion_sensitivity = std::stof(motion_sens);
 
@@ -1147,7 +1225,11 @@ static void ParseInputOptions(void) {
             "port:0,sensitivity:" + std::to_string(LibRetro::settings.motion_sensitivity) +
             ",engine:libretro";
     } else {
+#ifdef MONO3DS_H36S
+        Settings::values.current_input_profile.motion_device = "engine:null";
+#else
         Settings::values.current_input_profile.motion_device = "engine:motion_emu";
+#endif
     }
 }
 

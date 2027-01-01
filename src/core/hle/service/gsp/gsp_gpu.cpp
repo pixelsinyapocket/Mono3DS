@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include <chrono>
 #include <span>
 #include <vector>
 #include <boost/serialization/base_object.hpp>
@@ -869,8 +870,19 @@ void GSP_GPU::TriggerCmdReqQueue(Kernel::HLERequestContext& ctx) {
 
         // Decode and execute command
         system.perf_stats->BeginGPUProcessing();
+        const bool trace = Settings::values.record_frame_times;
+        using Clock = std::chrono::steady_clock;
+        const auto start = trace ? Clock::now() : Clock::time_point{};
         const Result result = gpu.Execute(command);
         system.perf_stats->EndGPUProcessing();
+        if (trace) {
+            const auto elapsed = Clock::now() - start;
+            if (elapsed > std::chrono::milliseconds{50}) {
+                LOG_INFO(Service_GSP, "Slow GPU command id={} work_us={}",
+                         static_cast<u32>(command.id.Value()),
+                         std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count());
+            }
+        }
 
         // The GSP module stores the error of a failed command and keeps going.
         if (result.IsError()) {

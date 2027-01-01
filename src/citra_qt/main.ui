@@ -745,7 +745,7 @@
   </action>
   <action name="action_Report_Compatibility">
    <property name="text">
-    <string>Report Compatibility</string>
+    <string>Report a Mono3DS issue</string>
    </property>
   </action>
   <action name="action_Restart">

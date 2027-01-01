@@ -74,13 +74,13 @@
 
     <!-- Setup strings -->
     <string name="welcome">Welcome!</string>
-    <string name="welcome_description">Learn how to set up &lt;b>Mono3DS&lt;/b> and jump into emulation.</string>
+    <string name="welcome_description">Set up Mono3DS by Pixels inya pocket. Choose where to keep saves and games. Optional steps can be skipped.</string>
     <string name="get_started">Get started</string>
     <string name="step_complete">Complete!</string>
     <string name="games">Applications</string>
-    <string name="games_description">Select your &lt;b>Applications&lt;/b> folder with the button below.</string>
+    <string name="games_description">Select the folder containing your game dumps. You can also add one later in Settings.</string>
     <string name="done">Done</string>
-    <string name="done_description">You\'re all set.\nEnjoy using the emulator!</string>
+    <string name="done_description">Automatic presentation uses one screen when possible. Connect a gamepad and check Controls if needed.\nR3 opens the menu. Press L3 to toggle quick-peek, aim with the right stick and hold 3DS R to touch. See About for shortcuts.</string>
     <string name="text_continue">Continue</string>
     <string name="notifications_permission">Notifications</string>
     <string name="notifications_permission_description">Grant the notification permission with the button below.</string>
@@ -103,14 +103,14 @@
     <string name="add_games_warning_help" translatable="false">https://github.com/azahar-emu/azahar/wiki/Dumping-Games</string>
     <string name="permissions">Permissions</string>
     <string name="select_emulator_data_folders">Data Folders</string>
-    <string name="select_emulator_data_folders_description"><![CDATA[Select data folders<br/>(User folder is required)]]></string>
+    <string name="select_emulator_data_folders_description">Choose a writable user folder for your settings and saves. You can add a separate game folder now or later.</string>
     <string name="permissions_description">Grant optional permissions to use specific features of the emulator</string>
     <string name="missing_permissions">Missing Permissions</string>
     <string name="warning_help">Help</string>
     <string name="warning_skip">Skip</string>
     <string name="warning_cancel">Cancel</string>
     <string name="select_citra_user_folder">Select User Folder</string>
-    <string name="select_citra_user_folder_description"><![CDATA[Select your <a href="https://github.com/azahar-emu/azahar/wiki/Android-User-Data-and-Storage">user data</a> directory with the button below.]]></string>
+    <string name="select_citra_user_folder_description">Choose your existing Mono3DS user folder to keep your saves. For a new installation, choose a dedicated folder. Tap Use this folder, then Allow.</string>
     <string name="select_which_user_directory_to_use">You appear to have user directories set for both Lime3DS and Azahar. This is likely because you upgraded to Azahar, and when prompted chose a different user directory than what was being used for Lime3DS.\n\nThis may have resulted in you thinking you lost saves or other settings - we apologize if that happened.\n\nWould you like to go back to using your original Lime3DS user directory, restoring settings and save games from Lime3DS, or keep your current Azahar user directory?\n\nNeither directory will be deleted, regardless of your choice, and you may freely switch between them using the Select User Folder option.</string>
     <string name="keep_current_azahar_directory">Keep Current Azahar Directory</string>
     <string name="use_prior_lime3ds_directory">Use Prior Lime3DS Directory</string>
@@ -486,15 +486,15 @@
     <!-- ROM loading errors -->
     <string name="loader_error_generic_title">Error loading application</string>
     <string name="loader_error_invalid_format">Invalid application format</string>
-    <string name="loader_error_invalid_format_description"><![CDATA[The application file format not supported.<br>Please make sure you are using one of the compatible file formats:<ul><li>Cartridge images: <b>.cci/.zcci/.bcci/.3ds</b></li><li>Installable archives: <b>.cia/.zcia/.bcia</b></li><li>Homebrew titles: <b>.3dsx/.z3dsx</b></li><li>NCCH containers: <b>.cxi/.zcxi/.bcxi/.app</b></li><li>ELF files: <b>.elf/.axf</b></li></ul>]]></string>
+    <string name="loader_error_invalid_format_description"><![CDATA[Check that the file is complete and extract compressed archives before opening the game.<br>Please make sure you are using one of the compatible file formats:<ul><li>Cartridge images: <b>.cci/.zcci/.bcci/.3ds</b></li><li>Installable archives: <b>.cia/.zcia/.bcia</b></li><li>Homebrew titles: <b>.3dsx/.z3dsx</b></li><li>NCCH containers: <b>.cxi/.zcxi/.bcxi/.app</b></li><li>ELF files: <b>.elf/.axf</b></li></ul>]]></string>
     <string name="loader_error_invalid_system_mode">Invalid system mode</string>
     <string name="loader_error_invalid_system_mode_description">New 3DS exclusive applications cannot be loaded without enabling the New 3DS mode.</string>
     <string name="loader_error_applying_patches">Error applying patches</string>
     <string name="loader_error_applying_patches_description">A generic error occurred while applying a patch to the application. Please check the log for more details.</string>
     <string name="loader_error_patch_wrong_application">Failed to apply a patch because it is designed for a different application. Please make sure you are using the patches for the right application, region and version.</string>
-    <string name="loader_error_encrypted">Your ROM is Encrypted</string>
-    <string name="loader_error_encrypted_description"><![CDATA[Mono3DS does not support encrypted applications. Read our <a href="https://azahar-emu.org/blog/game-loading-changes/">blog post</a> for more information.]]></string>
-    <string name="loader_error_file_not_found">ROM file does not exist</string>
+    <string name="loader_error_encrypted">Encrypted application</string>
+    <string name="loader_error_encrypted_description">Mono3DS cannot open an application marked as encrypted. Choose a compatible decrypted dump from your own game. Renaming the file will not convert it.</string>
+    <string name="loader_error_file_not_found">Game unavailable. Reconnect storage or select the game folder again.</string>
     <string name="no_game_present">No bootable game present!</string>
     <string name="invalid_rom">Invalid ROM</string>
     <string name="loader_error_generic">An error occurred while loading ROM: \"%s (%d)\"</string>
@@ -630,7 +630,7 @@
     <string name="external_storage_not_mounted">The external storage needs to be available in order to use Mono3DS</string>
 
     <string name="select_dir">Select This Directory</string>
-    <string name="empty_gamelist">No files were found or no game directory has been selected yet.</string>
+    <string name="empty_gamelist">Your Mono3DS library is empty. Add a game folder in Settings or reconnect your storage.</string>
 
     <string name="do_not_show_this_again">Do not show this again</string>
     <string name="searching_directory">Searching directory: %s</string>
@@ -679,7 +679,7 @@
     <string name="invalid_system_mode_message">New 3DS exclusive applications cannot be loaded without enabling the New 3DS mode.</string>
     <string name="shader_cache_crash">Shader Cache Crash</string>
     <string name="shader_cache_crash_message"><![CDATA[Mono3DS closed unexpectedly the last time it built the shader cache of the current title. The graphics driver may have crashed on one of the cached shaders, and continuing may crash again.<br/><br/>To reset the shader cache, long press the application in the application list, tap <b>Delete Shader Cache</b> and select <b>Vulkan</b>.]]></string>
-    <string name="savestate_build_mismatch_message"><![CDATA[Could not load savestate because it was created on a different Mono3DS version:<br/><b>Mono3DS %1$s</b>.<br/><br/>Please read our blog entry <a href="https://azahar-emu.org/blog/understanding-save-states/">understanding savestates</a> for more information.<br/><br/>To recover your progress, downgrade to <b>Mono3DS %1$s</b>, load this savestate and use the application\'s built-in save functionality.]]></string>
+    <string name="savestate_build_mismatch_message"><![CDATA[This state was created with build <b>%1$s</b>. Start normally and use your in-game save. To recover progress, load the state in its original build and save from the game menu.]]></string>
 
     <!-- Disk Shader Cache -->
     <string name="preparing_shaders">Preparing Shaders</string>

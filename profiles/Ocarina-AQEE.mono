@@ -1,0 +1,17 @@
+format=Mono3DS-1
+name=Ocarina compact map
+author=Pixels inya pocket
+version=1.0
+build=0004000000033500,0,FB2726AC60F896F4
+states=auto,primary,overlay,dual
+mono_mode=0
+mono_position=4
+mono_overlay_percent=65
+mono_opacity=95
+mono_peek=1
+mono_cursor=1
+mono_press=0
+mono_map_enabled=1
+mono_map_corner=3
+mono_map_size=28
+mono_map_opacity=90

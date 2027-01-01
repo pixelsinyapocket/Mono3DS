@@ -1390,6 +1390,14 @@ class SettingsFragmentPresenter(
             )
             add(
                 SingleChoiceSetting(
+                    editingSettings, IntSetting.MONO_PEEK_HOLD,
+                    R.string.mono_peek_hold, R.string.mono_peek_hold_help,
+                    R.array.mono_peek_hold_items, R.array.mono_peek_hold_values,
+                    IntSetting.MONO_PEEK_HOLD.key, IntSetting.MONO_PEEK_HOLD.defaultValue
+                )
+            )
+            add(
+                SingleChoiceSetting(
                     editingSettings, IntSetting.MONO_CURSOR,
                     R.string.mono_cursor_mode, R.string.mono_cursor_help,
                     R.array.mono_cursor_items, R.array.mono_cursor_values,

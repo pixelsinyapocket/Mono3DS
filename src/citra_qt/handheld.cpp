@@ -8,10 +8,15 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDesktopServices>
+#include <QFileDialog>
+#include <QScreen>
+#include <QUrl>
 #include <QListWidget>
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -30,7 +35,7 @@
 namespace {
 enum Pad : u32 {
     Up = 1, Down = 2, Left = 4, Right = 8, Accept = 16, Back = 32,
-    Properties = 64, Continue = 128, SettingsButton = 256, Prev = 512, Next = 1024
+    Properties = 64, Continue = 128, SettingsButton = 256, Prev = 512, Next = 1024, Guide = 2048
 };
 
 // Borrow the controllers already opened by InputCommon. No new event pump.
@@ -50,7 +55,8 @@ u32 ReadNavigation(int& prompts, u32 previous) {
             SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT,
             SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X,
             SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_START,
-            SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER};
+            SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
+            SDL_CONTROLLER_BUTTON_BACK};
         for (unsigned j = 0; j < std::size(buttons); ++j)
             if (SDL_GameControllerGetButton(pad, buttons[j]))
                 keys |= 1u << j;
@@ -78,9 +84,76 @@ void SendKey(QWidget* target, int key) {
         QApplication::sendEvent(safe.data(), &release);
     }
 }
+QString ControllerStatus(int type) {
+    return type > 0 ? QObject::tr("Controller connected. Check custom bindings in Settings → Controls.")
+                    : QObject::tr("No controller detected. Connect a gamepad or use the keyboard and mouse.");
+}
+
+void StylePanel(QDialog& panel) {
+    panel.setObjectName(QStringLiteral("quick"));
+    panel.setStyleSheet(QStringLiteral(
+        "QDialog#quick {background:#0c1421;}"
+        "#quick QLabel {color:#eaf4ff;}"
+        "#quick QPushButton {background:#19273a;color:#eef6ff;border:2px solid #27384c;"
+        "border-radius:9px;padding:6px 14px;text-align:left;}"
+        "#quick QPushButton:hover {background:#233d51;}"
+        "#quick QPushButton:focus {background:#164447;border-color:#63e6cc;}"
+        "#quick QPushButton:pressed {background:#205752;}"
+        "#quick QPushButton:disabled {color:#8599ae;}"));
+}
 } // namespace
 
+void GMainWindow::ShowHandheldGuide(bool onboarding) {
+    if (guide_controller || emulation_running)
+        return;
+    QDialog guide(this);
+    guide.setWindowTitle(tr("Mono3DS · Getting started"));
+    StylePanel(guide);
+    auto* column = new QVBoxLayout(&guide);
+    column->setContentsMargins(18, 14, 18, 14);
+    const auto line = [&](const QString& text) {
+        auto* label = new QLabel(text, &guide);
+        label->setWordWrap(true);
+        label->setTextFormat(Qt::PlainText);
+        column->addWidget(label);
+        return label;
+    };
+    line(tr("Mono3DS  ·  %1").arg(QCoreApplication::applicationVersion()))
+        ->setStyleSheet(QStringLiteral("font-size:14pt;font-weight:600;"));
+    line(tr("By Pixels inya pocket"));
+    line(tr("Choose a folder containing your game dumps. Keep the portable user folder writable "
+            "for settings and saves. A short path such as C:\\Mono3DS works best."));
+    line(tr("Automatic layout keeps gameplay on one screen when possible. Both screens stay "
+            "available when a game needs them. Change this in Properties → Mono3DS."));
+    guide_controller = line(ControllerStatus(prompt_type));
+    line(tr("Library   ·   D-pad or stick to browse, A to play, X for properties, Y to continue, "
+            "Start for settings and Select for this guide."));
+    line(tr("Folder picker   ·   LB and RB move between controls. Press Start to choose the folder."));
+    line(tr("In game   ·   R3 or F12 opens the quick menu. Press L3 to toggle quick-peek, aim with the "
+            "right stick and hold 3DS R to drag. F9 switches screens."));
+    auto* choose = new QPushButton(tr("Choose game folder"), &guide);
+    column->addWidget(choose);
+    auto* done = new QPushButton(onboarding ? tr("Skip setup") : tr("Back to library"), &guide);
+    column->addWidget(done);
+    connect(choose, &QPushButton::clicked, &guide, &QDialog::accept);
+    connect(done, &QPushButton::clicked, &guide, &QDialog::reject);
+    (onboarding ? choose : done)->setFocus();
+    guide.resize(std::min(520, screen()->availableGeometry().width() - 32), guide.sizeHint().height());
+    const bool add = guide.exec() == QDialog::Accepted;
+    guide_controller = nullptr;
+    if (add)
+        OnGameListAddDirectory();
+}
+
 void GMainWindow::InitializeHandheld() {
+    auto* guide = ui->menu_Help->addAction(tr("Getting started and shortcuts"));
+    connect(guide, &QAction::triggered, this, [this] { ShowHandheldGuide(false); });
+    connect(ui->menu_Help, &QMenu::aboutToShow, this, [this, guide] {
+        guide->setEnabled(!emulation_running);
+    });
+    ui->menu_Help->addAction(tr("Mono3DS on GitHub"), [] {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/pixelsinyapocket/Mono3DS")));
+    });
     performance_hud = new QLabel(this, Qt::ToolTip | Qt::FramelessWindowHint |
                                           Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus);
     performance_hud->setAttribute(Qt::WA_ShowWithoutActivating);
@@ -97,8 +170,24 @@ void GMainWindow::InitializeHandheld() {
 
     auto* bar = new QWidget(game_list);
     auto* row = new QHBoxLayout(bar);
-    row->setContentsMargins(8, 6, 8, 6);
+    bar->setObjectName(QStringLiteral("libraryHeader"));
+    bar->setAttribute(Qt::WA_StyledBackground);
+    bar->setStyleSheet(QStringLiteral(
+        "#libraryHeader{background:#0c1421;}"
+        "#libraryHeader QLabel{color:#adc2d5;}"
+        "#libraryHeader QPushButton{padding:8px 14px;border:2px solid #27384c;"
+        "border-radius:8px;background:#19273a;color:#f4f8ff;font-weight:600;}"
+        "#libraryHeader QPushButton:hover,#libraryHeader QPushButton:focus{background:#164447;border-color:#63e6cc;}"
+        "#libraryHeader QPushButton:disabled{color:#8398ab;}"));
+    row->setContentsMargins(16, 12, 16, 12);
+    row->setSpacing(8);
+    auto* brand = new QLabel(QStringLiteral("Mono3DS"),bar);
+    brand->setStyleSheet(QStringLiteral("QLabel {color:#63e6cc;font-size:20px;font-weight:700;padding-right:12px;}"));
+    row->addWidget(brand);
     auto* play = new QPushButton(continue_action->text(), bar);
+    play->setStyleSheet(QStringLiteral(
+        "QPushButton:enabled {background:#63e6cc;color:#0c1421;border-color:#63e6cc;}"
+        "QPushButton:enabled:hover,QPushButton:enabled:focus {background:#b3fff0;border-color:white;}"));
     play->setEnabled(continue_action->isEnabled());
     connect(continue_action, &QAction::changed, play, [this, play] {
         play->setEnabled(continue_action->isEnabled());
@@ -112,8 +201,12 @@ void GMainWindow::InitializeHandheld() {
     auto* settings = new QPushButton(tr("Settings"), bar);
     connect(settings, &QPushButton::clicked, this, &GMainWindow::OnConfigure);
     row->addWidget(settings);
+    auto* shortcuts = new QPushButton(tr("Shortcuts"), bar);
+    connect(shortcuts, &QPushButton::clicked, this, [this] { ShowHandheldGuide(false); });
+    row->addWidget(shortcuts);
     library_prompt = new QLabel(bar);
     library_prompt->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    library_prompt->setWordWrap(true);
     library_prompt->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     row->addWidget(library_prompt, 1);
     static_cast<QVBoxLayout*>(game_list->QWidget::layout())->insertWidget(0, bar);
@@ -134,6 +227,8 @@ void GMainWindow::ContinuePlaying() {
 
 bool GMainWindow::RouteController() {
     QWidget* modal = QApplication::activeModalWidget();
+    if (modal && modal->property("monoDS").toBool())
+        return true;
     if (QApplication::applicationState() != Qt::ApplicationActive)
         return true;
     if (emulation_running && !quick_open && !resume_pending && !pending_state_action && !modal)
@@ -144,6 +239,9 @@ bool GMainWindow::RouteController() {
     last_ui_keys = keys;
     if (prompts != prompt_type) {
         prompt_type = prompts;
+        if (guide_controller)
+            guide_controller->setText(ControllerStatus(prompts));
+        library_prompt->setToolTip(ControllerStatus(prompts));
         library_prompt->setText(prompts == 2 ? tr("A  Play    X  Properties    Y  Continue    Start  Settings")
             : prompts ? tr("Stick / D-pad   •   Confirm to play   •   Menu for settings")
                       : tr("Enter to play   •   Right-click for properties"));
@@ -175,7 +273,11 @@ bool GMainWindow::RouteController() {
                     edge & Up ? Qt::Key_Up : edge & Down ? Qt::Key_Down :
                     edge & Left ? Qt::Key_Left : edge & Right ? Qt::Key_Right : 0;
     if (!modal && !emulation_running) {
-        if (edge & SettingsButton)
+        if (edge & Guide)
+            QTimer::singleShot(0, this, [this] { ShowHandheldGuide(false); });
+        else if ((edge & Accept) && game_list_placeholder->isVisible())
+            QTimer::singleShot(0, this, &GMainWindow::OnGameListAddDirectory);
+        else if (edge & SettingsButton)
             QTimer::singleShot(0, this, &GMainWindow::OnConfigure);
         else if (edge & Continue)
             QTimer::singleShot(0, continue_action, &QAction::trigger);
@@ -198,6 +300,23 @@ bool GMainWindow::RouteController() {
         if (auto* popup = QApplication::activePopupWidget()) {
             if (key)
                 SendKey(popup->focusWidget() ? popup->focusWidget() : popup, key);
+            return;
+        }
+        if (qobject_cast<QFileDialog*>(modal)) {
+            if (edge & SettingsButton) {
+                if (auto* box = modal->findChild<QDialogButtonBox*>())
+                    for (auto* button : box->buttons())
+                        if (box->buttonRole(button) == QDialogButtonBox::AcceptRole && button->isEnabled()) {
+                            button->click();
+                            return;
+                        }
+            } else if (edge & (Prev | Next)) {
+                SendKey(focus, edge & Prev ? Qt::Key_Backtab : Qt::Key_Tab);
+            } else if (key == Qt::Key_Escape) {
+                SendKey(modal, key);
+            } else if (key) {
+                SendKey(focus, key);
+            }
             return;
         }
         if (edge & SettingsButton) {
@@ -250,18 +369,11 @@ void GMainWindow::ShowQuickMenu() {
     QDialog menu(render_window);
     menu.setWindowTitle(tr("Mono3DS"));
     menu.setWindowModality(Qt::ApplicationModal);
-    menu.setObjectName(QStringLiteral("quick"));
-    menu.setStyleSheet(QStringLiteral(
-        "QDialog#quick {background:#eef3f7;}"
-        "#quick QLabel {color:#263d51;}"
-        "#quick QPushButton {background:white;color:#18354b;border:2px solid #cad6df;"
-        "border-radius:10px;padding:7px 14px;text-align:left;font-size:15px;}"
-        "#quick QPushButton:focus, #quick QPushButton:hover {background:#e1f2ff;border-color:#177ac0;}"
-        "#quick QPushButton:pressed {background:#b7def9;}"));
+    StylePanel(menu);
     auto* column = new QVBoxLayout(&menu);
     column->setContentsMargins(16, 14, 16, 14);
     auto* heading = new QLabel(tr("Mono3DS   /   Quick menu"), &menu);
-    heading->setStyleSheet(QStringLiteral("font-weight:600;font-size:18px;padding:4px;"));
+    heading->setStyleSheet(QStringLiteral("font-weight:600;font-size:13pt;padding:4px;"));
     column->addWidget(heading);
     const auto add = [&](Action action, const QString& text) {
         auto* button = new QPushButton(text, &menu);
@@ -303,7 +415,8 @@ void GMainWindow::ShowQuickMenu() {
                 const auto info = Core::GetSaveStateInfo(game_title_id, movie.GetCurrentMovieID(), 0);
                 if (info.slot != 0 || info.status != Core::SaveStateInfo::ValidationStatus::OK) {
                     QMessageBox::information(render_window, tr("Load state"),
-                        tr("No compatible quick state was found for this game and build."));
+                        tr("There is no compatible quick state for this game and build. "
+                           "Resume from your in-game save, or use the build that created the state."));
                     continue;
                 }
             }

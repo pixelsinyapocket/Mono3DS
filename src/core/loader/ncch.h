@@ -14,6 +14,9 @@ namespace Service::AM {
 class BundleCIAHandler;
 }
 
+namespace Mono3DS {
+struct BuildId;
+}
 namespace Loader {
 
 /// Loads an NCCH file (e.g. from a CCI, or the first NCCH in a CXI)
@@ -61,6 +64,7 @@ public:
     ResultStatus IsExecutable(bool& out_executable) override;
 
     ResultStatus ReadCode(std::vector<u8>& buffer) override;
+    Mono3DS::BuildId InspectPresentationBuild();
 
     ResultStatus ReadIcon(std::vector<u8>& buffer, bool prefer_update_icon) override;
 

@@ -73,7 +73,13 @@ object GameHelper {
             if (it.isDirectory) {
                 addGamesRecursive(games, FileUtil.listFiles(it.uri), depth - 1)
             } else {
-                if (Game.extensions.contains(FileUtil.getExtension(it.uri))) {
+                if (filename.endsWith(".nds", true) && java.io.File(
+                        CitraApplication.appContext.applicationInfo.nativeLibraryDir, "libmelondsds.so"
+                    ).exists()
+                ) {
+                    games.add(Game(valid = true, title = filename.dropLast(4), path = it.uri.toString(),
+                        fileType = "Nintendo DS", filename = filename))
+                } else if (Game.extensions.contains(FileUtil.getExtension(it.uri))) {
                     games.add(
                         getGame(
                             it.uri,

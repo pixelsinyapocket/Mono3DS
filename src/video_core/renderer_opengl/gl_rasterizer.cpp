@@ -11,6 +11,14 @@
 #include "core/loader/loader.h"
 #include "video_core/pica/pica_core.h"
 #include "video_core/renderer_opengl/gl_rasterizer.h"
+#include "h36s_timing.h"
+#ifdef MONO3DS_H36S
+#include <bit>
+#include <cstdlib>
+#include <memory>
+#include "common/hash.h"
+#include "video_core/shader/generator/pica_fs_config.h"
+#endif
 #include "video_core/renderer_opengl/pica_to_gl.h"
 #include "video_core/renderer_opengl/renderer_opengl.h"
 #include "video_core/shader/generator/shader_gen.h"
@@ -34,6 +42,346 @@ constexpr std::size_t VERTEX_BUFFER_SIZE = 16_MiB;
 constexpr std::size_t INDEX_BUFFER_SIZE = 2_MiB;
 constexpr std::size_t UNIFORM_BUFFER_SIZE = 8_MiB;
 constexpr std::size_t TEXTURE_BUFFER_SIZE = 2_MiB;
+
+#ifdef MONO3DS_H36S
+// Keep cold shader combinations on the CPU. Promote at most one sustained
+// workload per observation window, without changing the shader cache keys.
+struct HybridRouting {
+    struct Key {
+        std::size_t vs{}, fs{};
+        bool operator==(const Key&) const = default;
+    };
+    struct Candidate {
+        Key key{};
+        u64 inputs{};
+        unsigned frames{}, last_frame{};
+    };
+    std::array<Candidate, 128> candidates{};
+    // Retain already paid-for combinations when revisiting a scene. Only
+    // combinations actually used in this window occupy its promotion budget.
+    // Bound lifetime growth too: the driver retains linked programs.
+    std::array<Key, 16> selected{};
+    unsigned used_mask{};
+    unsigned count{}, frame{1};
+    bool active{}, enabled{};
+
+    bool UseGpu(const Pica::RegsInternal& regs, Pica::ShaderSetup& setup) {
+        const u32 n = regs.pipeline.num_vertices;
+        if (n < 128)
+            return false;
+        const Key key{PicaVSConfig{regs, setup}.Hash(), Pica::Shader::FSConfig{regs}.Hash()};
+        active = true;
+        for (unsigned i = 0; i < count; ++i) {
+            if (selected[i] == key) {
+                used_mask |= 1u << i;
+                return true;
+            }
+        }
+        if (n < 256 || count == selected.size())
+            return false;
+        const auto start = (key.vs ^ key.fs) % candidates.size();
+        for (unsigned i = 0; i < 4; ++i) {
+            auto& c = candidates[(start + i) % candidates.size()];
+            if (c.inputs && c.key != key)
+                continue;
+            c.key = key;
+            c.inputs += n;
+            if (c.last_frame != frame) {
+                c.last_frame = frame;
+                ++c.frames;
+            }
+            break;
+        }
+        return false;
+    }
+    void EndFrame() {
+        if (!active)
+            return;
+        active = false;
+        if (++frame <= 12)
+            return;
+        const unsigned used = std::popcount(used_mask);
+        const Candidate* best = nullptr;
+        bool warm = false;
+        for (const auto& c : candidates) {
+            if (c.frames < 8 || c.inputs < 48000 || c.last_frame < 11)
+                continue;
+            // Prefer vertex stages that have already been compiled. A new
+            // fragment pairing may still require a driver link.
+            bool known = false;
+            for (unsigned i = 0; i < count; ++i)
+                known |= selected[i].vs == c.key.vs;
+            if (!best || (known && !warm) || (known == warm && c.inputs > best->inputs)) {
+                best = &c;
+                warm = known;
+            }
+        }
+        if (best && used < 6 && count < selected.size()) {
+            selected[count++] = best->key;
+            std::fprintf(stderr, "[Mono3DS D41] GPU promotion %u: %llu inputs in %u frames active=%u known_vs=%d\n",
+                         count, static_cast<unsigned long long>(best->inputs), best->frames,
+                         used, int(warm));
+        }
+        H36Timing::times.routing_active = used;
+        H36Timing::times.routing_known = count;
+        ++H36Timing::times.routing_windows;
+        used_mask = 0;
+        frame = 1;
+        candidates.fill({});
+    }
+};
+thread_local HybridRouting hybrid;
+
+// Index data often repeats for UI quads. Compare the bytes, never just the
+// guest address. Offsets remain valid only until the stream wraps or grows.
+// H36S: CPU snapshots for repeated meshes, separate from small UI buffers.
+// Offsets are valid only within one generation of the corresponding stream.
+template <size_t Limit, size_t Slots>
+struct MeshHistory {
+    struct Entry {
+        const u8* source{};
+        size_t length{};
+        GLintptr offset{};
+        uint64_t age{};
+    };
+    static_assert(Slots % 4 == 0);
+    uint64_t tick{};
+    std::array<Entry, Slots> entries{};
+    std::unique_ptr<u8[]> bytes;
+    void Reset() {
+        if (!bytes) bytes.reset(new (std::nothrow) u8[Limit * Slots]);
+        entries.fill({});
+        tick = 0;
+    }
+    static size_t Slot(const u8* ptr, size_t n) {
+        const auto p = reinterpret_cast<uintptr_t>(ptr);
+        return ((p >> 4) ^ (p >> 11) ^ (p >> 18) ^ (n >> 2)) % Slots;
+    }
+    bool Lookup(const u8* ptr, size_t n, GLintptr& offset) {
+        if (!bytes || !n) return false;
+        auto& t = H36Timing::times;
+        if (n > Limit) {
+            ++t.mesh_oversize;
+            return false;
+        }
+        const auto home = Slot(ptr, n);
+        for (size_t way = 0; way < 4; ++way) {
+            const auto i = home ^ way;
+            auto& e = entries[i];
+            if (e.source != ptr || e.length != n) continue;
+            if (std::memcmp(bytes.get() + i * Limit, ptr, n) != 0) {
+                ++t.mesh_changed;
+                return false;
+            }
+            e.age = ++tick;
+            offset = e.offset;
+            if (way) ++t.mesh_alt;
+            return true;
+        }
+        return false;
+    }
+    const u8* Save(const u8* ptr, size_t n, GLintptr offset) {
+        if (!bytes || !n || n > Limit) return ptr;
+        const auto home = Slot(ptr, n);
+        auto i = home;
+        for (size_t way = 0; way < 4; ++way) {
+            const auto j = home ^ way;
+            const auto& e = entries[j];
+            if (e.source == ptr && e.length == n) {
+                i = j;
+                break;
+            }
+            if (e.age < entries[i].age) i = j;
+        }
+        const auto& old = entries[i];
+        if (old.age && (old.source != ptr || old.length != n)) ++H36Timing::times.mesh_evict;
+        auto* dst = bytes.get() + i * Limit;
+        std::memcpy(dst, ptr, n);
+        entries[i] = {ptr, n, offset, ++tick};
+        return dst;
+    }
+};
+struct RecentIndices {
+    MeshHistory<8192,128> meshes;
+    const OGLStreamBuffer* owner{};
+    struct Entry {
+        std::array<u8, 256> bytes;
+        std::size_t size{};
+        GLintptr offset{};
+    };
+    std::array<Entry, 8> entries{};
+    unsigned next{};
+    void Reset(const OGLStreamBuffer* stream) {
+        meshes.Reset();
+        owner = stream;
+        next = 0;
+        for (auto& item : entries)
+            item.size = 0;
+    }
+};
+thread_local RecentIndices recent_indices;
+
+// Keep CPU snapshots, never read back a write-only GPU mapping. A stream wrap
+// discards every previous vertex offset, including on the software vertex path.
+struct GeometryHistory {
+    MeshHistory<32768,64> meshes;
+    bool written{};
+    struct Entry {
+        std::array<u8, 4096> bytes;
+        PAddr address{};
+        u32 size{};
+        GLintptr offset{};
+    };
+    std::array<Entry, 64> entries;
+    void Clear() {
+        meshes.Reset();
+        for (auto& e : entries)
+            e.size = 0;
+    }
+    GLintptr Upload(PAddr addr, const u8* src, u32 size, u8* dst, GLintptr offset) {
+        auto& t = H36Timing::times;
+        auto& e = entries[((addr >> 4) ^ (addr >> 12) ^ size) % entries.size()];
+        if (size && size <= e.bytes.size()) {
+            ++t.geometry_checks;
+            if (e.size == size && e.address == addr && !std::memcmp(e.bytes.data(), src, size)) {
+                ++t.geometry_hits;
+                t.geometry_bytes += size;
+                return e.offset;
+            }
+            std::memcpy(e.bytes.data(), src, size);
+            e.address = addr;
+            e.size = size;
+            e.offset = offset;
+        } else {
+            ++t.geometry_large;
+            GLintptr reused{};
+            if (meshes.Lookup(src,size,reused)) {
+                ++t.mesh_hits;
+                t.geometry_bytes += size;
+                return reused;
+            }
+            src = meshes.Save(src,size,offset);
+        }
+        written = true;
+        std::memcpy(dst, src, size);
+        return offset;
+    }
+};
+thread_local GeometryHistory geometry_history;
+
+// glVertexAttribPointer stores this tuple (including the VBO) in the HW VAO.
+// Defaults are context state, so continue to set those on every draw.
+struct AttributeBinding {
+    GLuint buffer{};
+    GLint size{};
+    GLenum type{};
+    GLsizei stride{};
+    GLintptr offset{};
+    bool operator==(const AttributeBinding&) const = default;
+};
+thread_local std::array<AttributeBinding, 16> hw_bindings;
+struct StreamBinding {
+    GLuint buffer{};
+    GLsizei stride{};
+    GLintptr offset{};
+    bool operator==(const StreamBinding&) const = default;
+};
+thread_local std::array<StreamBinding, 12> hw_streams;
+thread_local bool separate_bindings{};
+
+// Each slot describes the table currently bound by its corresponding FS offset.
+// On wrap the renderer re-uploads ALL tables, including ones filtered below.
+struct TableSnapshot {
+    std::array<u8, 1024> bytes;
+    bool valid{};
+    bool Same(const auto& table, unsigned& category) {
+        static_assert(sizeof(table) <= 1024);
+        auto& t = H36Timing::times;
+        ++t.table_checks;
+        if (valid && !std::memcmp(bytes.data(), &table, sizeof(table))) {
+            ++category;
+            ++t.table_hits;
+            t.table_bytes += sizeof(table);
+            return true;
+        }
+        std::memcpy(bytes.data(), &table, sizeof(table));
+        valid = true;
+        return false;
+    }
+};
+thread_local std::array<TableSnapshot, 24> lighting_history;
+thread_local TableSnapshot fog_history;
+thread_local std::array<TableSnapshot, 5> proc_history;
+
+// The stream is append-only until Map reports a wrap. Only reuse ranges after
+// comparing every byte of the requested block, including the current LUT offsets.
+template <typename Block>
+struct RecentBlocks {
+    struct Entry {
+        std::array<u8, sizeof(Block)> bytes;
+        GLintptr offset;
+    };
+    std::array<Entry, 12> entries{};
+    unsigned count{}, next{};
+    // Only spill evictions. A collision can cost a hit but cannot bind wrong data.
+    static constexpr unsigned slots = 1024;
+    std::unique_ptr<Entry[]> history;
+    std::array<bool, slots> valid{};
+    void Clear() {
+        if (!history && std::getenv("MONO3DS_D13_CACHE"))
+            history.reset(new (std::nothrow) Entry[slots]);
+        valid.fill(false);
+        count = next = 0;
+    }
+
+    bool Bind(GLuint buffer, GLuint slot, const Block& block) const {
+        for (unsigned i = 0; i < count; ++i) {
+            const auto& entry = entries[i];
+            if (std::memcmp(entry.bytes.data(), &block, sizeof(Block)) == 0) {
+                glBindBufferRange(GL_UNIFORM_BUFFER, slot, buffer, entry.offset, sizeof(Block));
+                ++H36Timing::times.uniform_hits;
+                return true;
+            }
+        }
+        if (history) {
+            const auto key = Common::ComputeHash64(&block, sizeof(Block)) % slots;
+            if (valid[key] && std::memcmp(history[key].bytes.data(), &block, sizeof(Block)) == 0) {
+                glBindBufferRange(GL_UNIFORM_BUFFER, slot, buffer, history[key].offset, sizeof(Block));
+                ++H36Timing::times.uniform_hits;
+                ++H36Timing::times.history_hits;
+                return true;
+            }
+        }
+        return false;
+    }
+    void Remember(const Block& block, GLintptr offset) {
+        auto& entry = entries[next];
+        if (history && count == entries.size()) {
+            const auto key = Common::ComputeHash64(entry.bytes.data(), sizeof(Block)) % slots;
+            history[key] = entry;
+            valid[key] = true;
+        }
+        std::memcpy(entry.bytes.data(), &block, sizeof(Block));
+        entry.offset = offset;
+        next = (next + 1) % entries.size();
+        if (count < entries.size())
+            ++count;
+    }
+};
+struct RecentUniforms {
+    const OGLStreamBuffer* owner{};
+    RecentBlocks<VSUniformData> vs;
+    RecentBlocks<FSUniformData> fs;
+    RecentBlocks<VSPicaUniformData> pica;
+    void Reset(const OGLStreamBuffer* stream) {
+        owner = stream;
+        vs.Clear();
+        fs.Clear();
+        pica.Clear();
+    }
+};
+thread_local RecentUniforms recent_uniforms;
+#endif
 
 GLenum MakePrimitiveMode(Pica::PipelineRegs::TriangleTopology topology) {
     switch (topology) {
@@ -92,6 +440,22 @@ RasterizerOpenGL::RasterizerOpenGL(Memory::MemorySystem& memory, Pica::PicaCore&
       index_buffer{driver, GL_ELEMENT_ARRAY_BUFFER, INDEX_BUFFER_SIZE},
       texture_buffer{driver, GL_TEXTURE_BUFFER, TextureBufferSize(driver, false)},
       texture_lf_buffer{driver, GL_TEXTURE_BUFFER, TextureBufferSize(driver, true)} {
+#ifdef MONO3DS_H36S
+    recent_indices.Reset(&index_buffer);
+    recent_uniforms.Reset(&uniform_buffer);
+    hw_bindings.fill({});
+    hybrid = {};
+    hybrid.enabled = std::getenv("MONO3DS_HYBRID") != nullptr;
+    hw_streams.fill({});
+    separate_bindings = GLAD_GL_ES_VERSION_3_1 && glBindVertexBuffer &&
+                        glVertexAttribBinding && glVertexAttribFormat;
+    geometry_history.Clear();
+    for (auto& item : lighting_history)
+        item.valid = false;
+    for (auto& item : proc_history)
+        item.valid = false;
+    fog_history.valid = false;
+#endif
 
     // Clipping plane 0 is always enabled for PICA fixed clip plane z <= 0
     state.clip_distance[0] = true;
@@ -173,6 +537,10 @@ RasterizerOpenGL::RasterizerOpenGL(Memory::MemorySystem& memory, Pica::PicaCore&
 RasterizerOpenGL::~RasterizerOpenGL() = default;
 
 void RasterizerOpenGL::TickFrame() {
+#ifdef MONO3DS_H36S
+    if (hybrid.enabled)
+        hybrid.EndFrame();
+#endif
     res_cache.TickFrame();
 }
 
@@ -385,6 +753,26 @@ void RasterizerOpenGL::SetupVertexArray(u8* array_ptr, GLintptr buffer_offset,
             continue;
         }
 
+        const PAddr data_addr =
+            base_address + loader.data_offset + (vs_input_index_min * loader.byte_count);
+        const u32 vertex_num = vs_input_index_max - vs_input_index_min + 1;
+        const u32 data_size = loader.byte_count * vertex_num;
+        GLintptr attribute_base = buffer_offset;
+#ifdef MONO3DS_H36S
+        res_cache.FlushRegion(data_addr, data_size);
+        attribute_base = geometry_history.Upload(data_addr, memory.GetPhysicalPointer(data_addr),
+                                                 data_size, array_ptr, buffer_offset);
+        const GLuint slot = static_cast<GLuint>(&loader - vertex_attributes.attribute_loaders);
+        if (separate_bindings) {
+            const StreamBinding stream{state.draw.vertex_buffer,
+                                       static_cast<GLsizei>(loader.byte_count), attribute_base};
+            if (hw_streams[slot] != stream) {
+                glBindVertexBuffer(slot, stream.buffer, stream.offset, stream.stride);
+                hw_streams[slot] = stream;
+                ++H36Timing::times.stream_binds;
+            }
+        }
+#endif
         u32 offset = 0;
         for (u32 comp = 0; comp < loader.component_count && comp < 12; ++comp) {
             u32 attribute_index = loader.GetComponent(comp);
@@ -397,8 +785,36 @@ void RasterizerOpenGL::SetupVertexArray(u8* array_ptr, GLintptr buffer_offset,
                     GLint size = vertex_attributes.GetNumElements(attribute_index);
                     GLenum type = MakeAttributeType(vertex_attributes.GetFormat(attribute_index));
                     GLsizei stride = loader.byte_count;
-                    glVertexAttribPointer(input_reg, size, type, GL_FALSE, stride,
-                                          reinterpret_cast<GLvoid*>(buffer_offset + offset));
+#ifdef MONO3DS_H36S
+                    // A loader's interleaved attributes all follow one moving base.
+                    // Keep format and relative offset fixed across stream uploads.
+                    const AttributeBinding binding = separate_bindings
+                        ? AttributeBinding{slot, size, type, 0, offset}
+                        : AttributeBinding{state.draw.vertex_buffer, size, type, stride,
+                                           attribute_base + offset};
+                    auto& t = H36Timing::times;
+                    ++t.attribute_requests;
+                    if (hw_bindings[input_reg] == binding) {
+                        ++t.attribute_skips;
+                    } else if (separate_bindings) {
+                        auto& prev = hw_bindings[input_reg];
+                        if (!prev.type || prev.buffer != slot) {
+                            glVertexAttribBinding(input_reg, slot);
+                            ++t.slot_binds;
+                        }
+                        if (prev.type != type || prev.size != size || prev.offset != offset) {
+                            glVertexAttribFormat(input_reg, size, type, GL_FALSE, offset);
+                            ++t.format_changes;
+                        }
+                        prev = binding;
+                    } else {
+                        hw_bindings[input_reg] = binding;
+#endif
+                        glVertexAttribPointer(input_reg, size, type, GL_FALSE, stride,
+                                              reinterpret_cast<GLvoid*>(attribute_base + offset));
+#ifdef MONO3DS_H36S
+                    }
+#endif
                     enable_attributes[input_reg] = true;
 
                     offset += vertex_attributes.GetStride(attribute_index);
@@ -411,14 +827,10 @@ void RasterizerOpenGL::SetupVertexArray(u8* array_ptr, GLintptr buffer_offset,
             }
         }
 
-        const PAddr data_addr =
-            base_address + loader.data_offset + (vs_input_index_min * loader.byte_count);
-
-        const u32 vertex_num = vs_input_index_max - vs_input_index_min + 1;
-        const u32 data_size = loader.byte_count * vertex_num;
-
+#ifndef MONO3DS_H36S
         res_cache.FlushRegion(data_addr, data_size);
         std::memcpy(array_ptr, memory.GetPhysicalPointer(data_addr), data_size);
+#endif
 
         array_ptr += data_size;
         buffer_offset += data_size;
@@ -461,6 +873,12 @@ bool RasterizerOpenGL::SetupGeometryShader() {
     // Enable the quaternion fix-up geometry-shader only if we are actually doing per-fragment
     // lighting and care about proper quaternions. Otherwise just use standard vertex+fragment
     // shaders
+#ifdef MONO3DS_H36S
+    if (H36Timing::NoGeometry()) {
+        curr_shader_manager->UseTrivialGeometryShader();
+        return true;
+    }
+#endif
     if (regs.lighting.disable) {
         curr_shader_manager->UseTrivialGeometryShader();
     } else {
@@ -471,6 +889,10 @@ bool RasterizerOpenGL::SetupGeometryShader() {
 }
 
 bool RasterizerOpenGL::AccelerateDrawBatch(bool is_indexed) {
+#ifdef MONO3DS_H36S
+    if (hybrid.enabled && !hybrid.UseGpu(regs, pica.vs_setup))
+        return false;
+#endif
     if (regs.pipeline.use_gs != Pica::PipelineRegs::UseGS::No) {
         if (regs.pipeline.gs_config.mode != Pica::PipelineRegs::GSMode::Point) {
             return false;
@@ -480,17 +902,70 @@ bool RasterizerOpenGL::AccelerateDrawBatch(bool is_indexed) {
         }
     }
 
-    if (!SetupVertexShader()) {
-        return false;
+    {
+        H36_TIME(stage_setup);
+#ifdef MONO3DS_H36S
+        static const bool background = std::getenv("MONO3DS_ASYNC_TEST") != nullptr;
+        const auto prepared = background && hybrid.enabled && regs.pipeline.use_gs == Pica::PipelineRegs::UseGS::No
+            ? curr_shader_manager->PrepareHybrid(regs, pica.vs_setup, accurate_mul) : std::nullopt;
+        if (prepared ? !*prepared : (!SetupVertexShader() || !SetupGeometryShader()))
+#else
+        if (!SetupVertexShader() || !SetupGeometryShader())
+#endif
+            return false;
     }
 
-    if (!SetupGeometryShader()) {
-        return false;
+    const bool drawn = Draw(true, is_indexed);
+#ifdef MONO3DS_H36S
+    if (drawn) {
+        ++H36Timing::times.gpu_batches;
+        H36Timing::times.gpu_inputs += regs.pipeline.num_vertices;
     }
-
-    return Draw(true, is_indexed);
+#endif
+    return drawn;
 }
 
+#ifdef MONO3DS_H36S
+template <typename Issue>
+static inline void DiagnosticDraw(const OpenGLState& state, Issue issue) {
+    using namespace H36Timing;
+    if (!phase) { issue(); return; }
+    if (paths.errors) return;
+    const int stage = Stage();
+    if (stage >= 4) {
+        bool same = paths.last_fb == state.draw.draw_framebuffer;
+        paths.targets += !same;
+        paths.last_fb = state.draw.draw_framebuffer;
+        const auto pipe = state.draw.program_pipeline;
+        paths.pipelines += paths.last_pipeline != pipe;
+        same &= pipe && paths.last_pipeline == pipe;
+        paths.last_pipeline = pipe;
+        for (unsigned i = 0; i < 3; ++i) {
+            const auto& unit = state.texture_units[i];
+            const bool changed = paths.last_tex[i] != unit.texture_2d ||
+                                 paths.last_sampler[i] != unit.sampler;
+            paths.tex_changes += changed;
+            ++paths.tex_requests;
+            same &= !changed;
+            paths.last_tex[i] = unit.texture_2d;
+            paths.last_sampler[i] = unit.sampler;
+        }
+        paths.adjacent += same;
+    }
+    if (stage <= 4) { ++paths.withheld; return; }
+    if (stage == 5) glEnable(GL_RASTERIZER_DISCARD);
+    issue();
+    ++paths.issued;
+    if (stage == 5) {
+        glDisable(GL_RASTERIZER_DISCARD);
+        ++paths.discard;
+    }
+    if (stage >= 8) ++paths.full;
+}
+#define H36_DRAW39(call) DiagnosticDraw(state, [&]{ call; })
+#else
+#define H36_DRAW39(call) call
+#endif
 bool RasterizerOpenGL::AccelerateDrawBatchInternal(bool is_indexed) {
     const GLenum primitive_mode = MakePrimitiveMode(regs.pipeline.triangle_topology);
     const auto vertex_array_info = AnalyzeVertexArray(is_indexed);
@@ -511,13 +986,36 @@ bool RasterizerOpenGL::AccelerateDrawBatchInternal(bool is_indexed) {
 
     u8* buffer_ptr;
     GLintptr buffer_offset;
-    std::tie(buffer_ptr, buffer_offset, std::ignore) =
+    bool vertex_wrapped;
+    std::tie(buffer_ptr, buffer_offset, vertex_wrapped) =
         vertex_buffer.Map(vertex_array_info.vs_input_size, 4);
+#ifdef MONO3DS_H36S
+    if (vertex_wrapped)
+        geometry_history.Clear();
+    geometry_history.written = false;
+#endif
     SetupVertexArray(buffer_ptr, buffer_offset, vertex_array_info.vs_input_index_min,
                      vertex_array_info.vs_input_index_max);
+#ifdef MONO3DS_H36S
+    // Reused offsets precede this reservation. Do not spend ring capacity
+    // when every active loader reused an existing range.
+    if (!geometry_history.written) ++H36Timing::times.empty_reservations;
+    vertex_buffer.Unmap(geometry_history.written ? vertex_array_info.vs_input_size : 0);
+#else
     vertex_buffer.Unmap(vertex_array_info.vs_input_size);
+#endif
 
-    curr_shader_manager->ApplyTo(state, accurate_mul);
+#ifdef MONO3DS_H36S
+    if (H36Timing::phase) {
+        ++H36Timing::paths.vertex;
+        H36Timing::paths.index += is_indexed;
+    }
+    if (H36Timing::Stage() != 3)
+#endif
+    {
+        H36_TIME(shader);
+        curr_shader_manager->ApplyTo(state, accurate_mul);
+    }
     state.Apply();
 
     if (is_indexed) {
@@ -532,18 +1030,66 @@ bool RasterizerOpenGL::AccelerateDrawBatchInternal(bool is_indexed) {
         const u8* index_data =
             memory.GetPhysicalPointer(regs.pipeline.vertex_attributes.GetPhysicalBaseAddress() +
                                       regs.pipeline.index_array.offset);
+#ifdef MONO3DS_H36S
+        auto& cache = recent_indices;
+        if (cache.owner != &index_buffer)
+            cache.Reset(&index_buffer);
+        const bool small = index_buffer_size && index_buffer_size <= cache.entries.front().bytes.size();
+        const auto hit = small ? std::find_if(cache.entries.begin(), cache.entries.end(),
+            [&](const auto& item) {
+                return item.size == index_buffer_size &&
+                       std::memcmp(item.bytes.data(), index_data, index_buffer_size) == 0;
+            }) : cache.entries.end();
+        if (!small) ++H36Timing::times.mesh_index_checks;
+        if (!small && cache.meshes.Lookup(index_data,index_buffer_size,buffer_offset)) {
+            ++H36Timing::times.mesh_index_hits;
+            ++H36Timing::times.index_reuse;
+            H36Timing::times.mesh_index_bytes += index_buffer_size;
+        } else if (hit != cache.entries.end()) {
+            buffer_offset = hit->offset;
+            ++H36Timing::times.index_reuse;
+        } else {
+            bool wrapped;
+            std::tie(buffer_ptr, buffer_offset, wrapped) = index_buffer.Map(index_buffer_size, 4);
+            if (wrapped)
+                cache.Reset(&index_buffer);
+            if (small) {
+                auto& item = cache.entries[cache.next++ % cache.entries.size()];
+                item.size = index_buffer_size;
+                item.offset = buffer_offset;
+                std::memcpy(item.bytes.data(), index_data, index_buffer_size);
+                index_data = item.bytes.data();
+            } else {
+                index_data = cache.meshes.Save(index_data,index_buffer_size,buffer_offset);
+            }
+            std::memcpy(buffer_ptr, index_data, index_buffer_size);
+            index_buffer.Unmap(index_buffer_size);
+        }
+#else
         std::tie(buffer_ptr, buffer_offset, std::ignore) = index_buffer.Map(index_buffer_size, 4);
         std::memcpy(buffer_ptr, index_data, index_buffer_size);
         index_buffer.Unmap(index_buffer_size);
+#endif
 
-        glDrawRangeElementsBaseVertex(primitive_mode, vertex_array_info.vs_input_index_min,
+#ifdef MONO3DS_H36S
+        if (vertex_array_info.vs_input_index_min == 0) {
+            H36_SUBMIT(index_zero);
+            H36_DRAW39(glDrawElements(primitive_mode, regs.pipeline.num_vertices,
+                           index_u16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE,
+                           reinterpret_cast<const void*>(buffer_offset)));
+            return true;
+        }
+        H36_SUBMIT(index_base);
+#endif
+        H36_DRAW39(glDrawRangeElementsBaseVertex(primitive_mode, vertex_array_info.vs_input_index_min,
                                       vertex_array_info.vs_input_index_max,
                                       regs.pipeline.num_vertices,
                                       index_u16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE,
                                       reinterpret_cast<const void*>(buffer_offset),
-                                      -static_cast<GLint>(vertex_array_info.vs_input_index_min));
+                                      -static_cast<GLint>(vertex_array_info.vs_input_index_min)));
     } else {
-        glDrawArrays(primitive_mode, 0, regs.pipeline.num_vertices);
+        H36_SUBMIT(draw);
+        H36_DRAW39(glDrawArrays(primitive_mode, 0, regs.pipeline.num_vertices));
     }
     return true;
 }
@@ -555,6 +1101,16 @@ void RasterizerOpenGL::DrawTriangles() {
 }
 
 bool RasterizerOpenGL::Draw(bool accelerate, bool is_indexed) {
+    H36_TIME(batch);
+#ifdef MONO3DS_H36S
+    const auto stage = H36Timing::Stage();
+    auto& path = H36Timing::paths;
+    if (stage == 0) {
+        ++path.zero;
+        if (!accelerate) vertex_batch.clear();
+        return true;
+    }
+#endif
     MICROPROFILE_SCOPE(OpenGL_Drawing);
     const DebugScope scope(runtime, Common::Vec4f{}, "RasterizerOpenGL::Draw");
 
@@ -625,12 +1181,34 @@ bool RasterizerOpenGL::Draw(bool accelerate, bool is_indexed) {
         fs_data_dirty = true;
     }
 
+#ifdef MONO3DS_H36S
+    if (H36Timing::phase) ++path.fb;
+    if (stage == 1) {
+        state.Apply();
+        if (!accelerate) vertex_batch.clear();
+        return true;
+    }
+#endif
     // Sync and bind the texture surfaces
-    SyncTextureUnits(framebuffer);
+    {
+        H36_TIME(texture);
+        SyncTextureUnits(framebuffer);
+    }
     state.Apply();
 
+#ifdef MONO3DS_H36S
+    if (H36Timing::phase) ++path.tex;
+    if (stage == 2 || stage == 3) {
+        if (!accelerate) vertex_batch.clear();
+        return stage == 2 || !accelerate || AccelerateDrawBatchInternal(is_indexed);
+    }
+    if (H36Timing::phase) ++path.prepared;
+#endif
     // Sync and bind the shader
-    curr_shader_manager->UseFragmentShader(regs, user_config);
+    {
+        H36_TIME(shader);
+        curr_shader_manager->UseFragmentShader(regs, user_config);
+    }
 
     // Sync the LUTs within the texture buffer
     SyncAndUploadLUTs();
@@ -648,7 +1226,10 @@ bool RasterizerOpenGL::Draw(bool accelerate, bool is_indexed) {
         state.draw.vertex_buffer = vertex_buffer.GetHandle();
         curr_shader_manager->UseTrivialVertexShader();
         curr_shader_manager->UseTrivialGeometryShader();
-        curr_shader_manager->ApplyTo(state, accurate_mul);
+        {
+            H36_TIME(shader);
+            curr_shader_manager->ApplyTo(state, accurate_mul);
+        }
         state.Apply();
 
         std::size_t max_vertices = 3 * (VERTEX_BUFFER_SIZE / (3 * sizeof(HardwareVertex)));
@@ -658,11 +1239,16 @@ bool RasterizerOpenGL::Draw(bool accelerate, bool is_indexed) {
             const std::size_t vertex_size = vertices * sizeof(HardwareVertex);
 
             const auto [vbo, offset, _] = vertex_buffer.Map(vertex_size, sizeof(HardwareVertex));
+#ifdef MONO3DS_H36S
+            if (_)
+                geometry_history.Clear();
+#endif
             std::memcpy(vbo, vertex_batch.data() + base_vertex, vertex_size);
             vertex_buffer.Unmap(vertex_size);
 
-            glDrawArrays(GL_TRIANGLES, static_cast<GLint>(offset / sizeof(HardwareVertex)),
-                         static_cast<GLsizei>(vertices));
+            H36_SUBMIT(draw);
+            H36_DRAW39(glDrawArrays(GL_TRIANGLES, static_cast<GLint>(offset / sizeof(HardwareVertex)),
+                         static_cast<GLsizei>(vertices)));
         }
     }
 
@@ -692,6 +1278,7 @@ bool RasterizerOpenGL::Draw(bool accelerate, bool is_indexed) {
     return succeeded;
 }
 
+#undef H36_DRAW39
 void RasterizerOpenGL::SyncTextureUnits(const Framebuffer* framebuffer) {
     using TextureType = Pica::TexturingRegs::TextureConfig::TextureType;
 
@@ -866,14 +1453,20 @@ void RasterizerOpenGL::ClearAll(bool flush) {
 }
 
 bool RasterizerOpenGL::AccelerateDisplayTransfer(const Pica::DisplayTransferConfig& config) {
+    H36_TIME(display_transfer);
+#ifdef MONO3DS_H36S
+    if (H36Timing::phase) ++H36Timing::paths.transfers;
+#endif
     return res_cache.AccelerateDisplayTransfer(config);
 }
 
 bool RasterizerOpenGL::AccelerateTextureCopy(const Pica::DisplayTransferConfig& config) {
+    H36_TIME(texture_copy);
     return res_cache.AccelerateTextureCopy(config);
 }
 
 bool RasterizerOpenGL::AccelerateFill(const Pica::MemoryFillConfig& config) {
+    H36_TIME(fill_transfer);
     return res_cache.AccelerateFill(config);
 }
 
@@ -929,6 +1522,18 @@ void RasterizerOpenGL::SyncAndUploadLUTsLF() {
     if (!pica.lighting.lut_dirty && !pica.fog.lut_dirty) {
         return;
     }
+#ifdef MONO3DS_H36S
+    auto& t = H36Timing::times;
+    for (u32 bits = pica.lighting.lut_dirty; bits; bits &= bits - 1) {
+        const unsigned i = std::countr_zero(bits);
+        if (lighting_history[i].Same(pica.lighting.luts[i], t.lighting_hits))
+            pica.lighting.lut_dirty &= ~(1u << i);
+    }
+    if (pica.fog.lut_dirty && fog_history.Same(pica.fog.lut, t.fog_hits))
+        pica.fog.lut_dirty = false;
+    if (!pica.lighting.lut_dirty && !pica.fog.lut_dirty)
+        return;
+#endif
 
     std::size_t bytes_used = 0;
     glBindBuffer(GL_TEXTURE_BUFFER, texture_lf_buffer.GetHandle());
@@ -980,6 +1585,25 @@ void RasterizerOpenGL::SyncAndUploadLUTs() {
     if (!pica.proctex.table_dirty) {
         return;
     }
+#ifdef MONO3DS_H36S
+    auto& p = pica.proctex;
+    auto& hits = H36Timing::times.proc_hits;
+    if (p.noise_lut_dirty && proc_history[0].Same(p.noise_table, hits))
+        p.noise_lut_dirty.Assign(0);
+    if (p.color_map_dirty && proc_history[1].Same(p.color_map_table, hits))
+        p.color_map_dirty.Assign(0);
+    if (p.alpha_map_dirty && proc_history[2].Same(p.alpha_map_table, hits))
+        p.alpha_map_dirty.Assign(0);
+    if (p.color_lut_dirty && proc_history[3].Same(p.color_table, hits))
+        p.color_lut_dirty.Assign(0);
+    if (p.color_diff_lut_dirty && proc_history[4].Same(p.color_diff_table, hits))
+        p.color_diff_lut_dirty.Assign(0);
+    if (!p.noise_lut_dirty && !p.color_map_dirty && !p.alpha_map_dirty &&
+        !p.color_lut_dirty && !p.color_diff_lut_dirty) {
+        p.table_dirty = 0;
+        return;
+    }
+#endif
 
     std::size_t bytes_used = 0;
     glBindBuffer(GL_TEXTURE_BUFFER, texture_buffer.GetHandle());
@@ -1050,45 +1674,117 @@ void RasterizerOpenGL::UploadUniforms(bool accelerate_draw) {
     state.draw.uniform_buffer = uniform_buffer.GetHandle();
     state.Apply();
 
-    const bool sync_vs_pica = accelerate_draw && pica.vs_setup.uniforms_dirty;
+    bool sync_vs_pica = accelerate_draw && pica.vs_setup.uniforms_dirty;
     if (!sync_vs_pica && !vs_data_dirty && !fs_data_dirty) {
         return;
     }
 
     std::size_t uniform_size =
         uniform_size_aligned_vs_pica + uniform_size_aligned_vs + uniform_size_aligned_fs;
+#ifdef MONO3DS_H36S
+    ++H36Timing::times.uniform_requests;
+    auto& recent = recent_uniforms;
+    if (recent.owner != &uniform_buffer)
+        recent.Reset(&uniform_buffer);
+    const GLuint handle = uniform_buffer.GetHandle();
+    if (vs_data_dirty && recent.vs.Bind(handle, UniformBindings::VSData, vs_data))
+        vs_data_dirty = false;
+    if (fs_data_dirty && recent.fs.Bind(handle, UniformBindings::FSData, fs_data))
+        fs_data_dirty = false;
+    VSPicaUniformData vs_uniforms{};
+    const bool prepared = sync_vs_pica;
+    if (prepared) {
+        vs_uniforms.SetFromRegs(pica.vs_setup);
+        if (recent.pica.Bind(handle, UniformBindings::VSPicaData, vs_uniforms)) {
+            sync_vs_pica = false;
+            pica.vs_setup.uniforms_dirty = false;
+        }
+    }
+    if (!sync_vs_pica && !vs_data_dirty && !fs_data_dirty) {
+        ++H36Timing::times.uniform_skips;
+        return;
+    }
+    // Only map the dirty uniforms. On wrap all three bindings must be rebuilt.
+    const std::size_t dirty_size = (vs_data_dirty ? uniform_size_aligned_vs : 0) +
+                                   (fs_data_dirty ? uniform_size_aligned_fs : 0) +
+                                   (sync_vs_pica ? uniform_size_aligned_vs_pica : 0);
+    const auto start = Common::AlignUp<std::size_t>(uniform_buffer.Position(), uniform_buffer_alignment);
+    if (start + dirty_size <= static_cast<std::size_t>(uniform_buffer.GetSize()))
+        uniform_size = dirty_size;
+#endif
     std::size_t used_bytes = 0;
 
     const auto [uniforms, offset, invalidate] =
         uniform_buffer.Map(uniform_size, uniform_buffer_alignment);
+#ifdef MONO3DS_H36S
+    // Publish the writes before changing the indexed bindings of a mapped buffer.
+    const bool bind_vs = vs_data_dirty || invalidate;
+    const bool bind_fs = fs_data_dirty || invalidate;
+    const bool bind_pica = sync_vs_pica || invalidate;
+#endif
+#ifdef MONO3DS_H36S
+    if (invalidate)
+        recent.Reset(&uniform_buffer);
+#endif
 
     if (vs_data_dirty || invalidate) {
+#ifdef MONO3DS_H36S
+        recent.vs.Remember(vs_data, offset + used_bytes);
+#endif
         std::memcpy(uniforms + used_bytes, &vs_data, sizeof(vs_data));
+#ifndef MONO3DS_H36S
         glBindBufferRange(GL_UNIFORM_BUFFER, UniformBindings::VSData, uniform_buffer.GetHandle(),
                           offset + used_bytes, sizeof(vs_data));
+#endif
         vs_data_dirty = false;
         used_bytes += uniform_size_aligned_vs;
     }
 
     if (fs_data_dirty || invalidate) {
+#ifdef MONO3DS_H36S
+        recent.fs.Remember(fs_data, offset + used_bytes);
+#endif
         std::memcpy(uniforms + used_bytes, &fs_data, sizeof(fs_data));
+#ifndef MONO3DS_H36S
         glBindBufferRange(GL_UNIFORM_BUFFER, UniformBindings::FSData, uniform_buffer.GetHandle(),
                           offset + used_bytes, sizeof(fs_data));
+#endif
         fs_data_dirty = false;
         used_bytes += uniform_size_aligned_fs;
     }
 
     if (sync_vs_pica || invalidate) {
+#ifdef MONO3DS_H36S
+        if (!prepared)
+            vs_uniforms.SetFromRegs(pica.vs_setup);
+        recent.pica.Remember(vs_uniforms, offset + used_bytes);
+#else
         VSPicaUniformData vs_uniforms;
         vs_uniforms.SetFromRegs(pica.vs_setup);
+#endif
         std::memcpy(uniforms + used_bytes, &vs_uniforms, sizeof(vs_uniforms));
+#ifndef MONO3DS_H36S
         glBindBufferRange(GL_UNIFORM_BUFFER, UniformBindings::VSPicaData,
                           uniform_buffer.GetHandle(), offset + used_bytes, sizeof(vs_uniforms));
+#endif
         pica.vs_setup.uniforms_dirty = false;
         used_bytes += uniform_size_aligned_vs_pica;
     }
 
     uniform_buffer.Unmap(used_bytes);
+#ifdef MONO3DS_H36S
+    GLintptr at = offset;
+    if (bind_vs) {
+        glBindBufferRange(GL_UNIFORM_BUFFER, UniformBindings::VSData, handle, at, sizeof(vs_data));
+        at += uniform_size_aligned_vs;
+    }
+    if (bind_fs) {
+        glBindBufferRange(GL_UNIFORM_BUFFER, UniformBindings::FSData, handle, at, sizeof(fs_data));
+        at += uniform_size_aligned_fs;
+    }
+    if (bind_pica)
+        glBindBufferRange(GL_UNIFORM_BUFFER, UniformBindings::VSPicaData, handle, at, sizeof(vs_uniforms));
+#endif
 }
 
 } // namespace OpenGL

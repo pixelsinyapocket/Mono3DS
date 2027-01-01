@@ -281,30 +281,23 @@ object GamepadHelper {
 
     data class JoystickComponent(val joystickType: Int, val isVertical: Boolean)
 
+    private val leftVertical = JoystickComponent(NativeLibrary.ButtonType.STICK_LEFT, true)
+    private val leftHorizontal = JoystickComponent(NativeLibrary.ButtonType.STICK_LEFT, false)
+    private val cVertical = JoystickComponent(NativeLibrary.ButtonType.STICK_C, true)
+    private val cHorizontal = JoystickComponent(NativeLibrary.ButtonType.STICK_C, false)
+
     fun getJoystickComponent(buttonType: Int): JoystickComponent? = when (buttonType) {
         NativeLibrary.ButtonType.STICK_LEFT_UP,
-        NativeLibrary.ButtonType.STICK_LEFT_DOWN -> JoystickComponent(
-            NativeLibrary.ButtonType.STICK_LEFT,
-            true
-        )
+        NativeLibrary.ButtonType.STICK_LEFT_DOWN -> leftVertical
 
         NativeLibrary.ButtonType.STICK_LEFT_LEFT,
-        NativeLibrary.ButtonType.STICK_LEFT_RIGHT -> JoystickComponent(
-            NativeLibrary.ButtonType.STICK_LEFT,
-            false
-        )
+        NativeLibrary.ButtonType.STICK_LEFT_RIGHT -> leftHorizontal
 
         NativeLibrary.ButtonType.STICK_C_UP,
-        NativeLibrary.ButtonType.STICK_C_DOWN -> JoystickComponent(
-            NativeLibrary.ButtonType.STICK_C,
-            true
-        )
+        NativeLibrary.ButtonType.STICK_C_DOWN -> cVertical
 
         NativeLibrary.ButtonType.STICK_C_LEFT,
-        NativeLibrary.ButtonType.STICK_C_RIGHT -> JoystickComponent(
-            NativeLibrary.ButtonType.STICK_C,
-            false
-        )
+        NativeLibrary.ButtonType.STICK_C_RIGHT -> cHorizontal
 
         else -> null
     }

@@ -45,6 +45,8 @@ struct FramebufferLayout {
     bool bottom_overlay = false;
     Mono3DS::Panel mono_panel = Mono3DS::Panel::Full;
     bool minimap = false;
+    u64 overlay_crop{};
+    Common::Rectangle<float> BottomUV(Common::Rectangle<float> uv) const;
 
     // Measured AreaNav title and navigation bars end at row 33 and start
     // at row 201. The 3DS landscape framebuffer stores its Y axis in U.

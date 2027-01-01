@@ -224,6 +224,9 @@ object NativeLibrary {
     external fun swapScreens(swapScreens: Boolean, rotation: Int)
 
     @JvmStatic
+    external fun monoProfile(path: String, operation: String, body: String): String?
+
+    @JvmStatic
     external fun toggleMonoCursor()
 
     @JvmStatic

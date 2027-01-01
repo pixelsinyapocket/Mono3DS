@@ -2,6 +2,7 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "video_core/renderer_opengl/h36s_timing.h"
 #include "common/scope_exit.h"
 #include "common/settings.h"
 #include "video_core/custom_textures/material.h"
@@ -128,7 +129,55 @@ TextureRuntime::TextureRuntime(const Driver& driver_, VideoCore::RendererBase& r
     }
 }
 
-TextureRuntime::~TextureRuntime() = default;
+#ifdef MONO3DS_H36S
+namespace {
+// One program per render thread, released before the context goes away.
+struct DisplayCopy {
+    OGLProgram program;
+    OGLVertexArray vao;
+    OGLSampler sampler;
+    bool failed{};
+    bool Init() {
+        if (failed) return false;
+        if (program.handle) return true;
+        program.Create(R"(
+void main() {
+    vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+})", R"(
+precision highp float;
+precision highp int;
+layout(binding=0) uniform highp sampler2D display_source;
+layout(location=0) uniform ivec2 source_origin;
+layout(location=0) out vec4 display_color;
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    display_color = texelFetch(display_source, source_origin + ivec2(p.x, -p.y), 0);
+})");
+        GLint ok{};
+        if (program.handle) glGetProgramiv(program.handle, GL_LINK_STATUS, &ok);
+        if (ok) {
+            vao.Create();
+            sampler.Create();
+            glSamplerParameteri(sampler.handle, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glSamplerParameteri(sampler.handle, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        }
+        failed = !ok || !vao.handle || !sampler.handle;
+        std::fprintf(stderr,"[Mono3DS D41] display copy ready=%d\n",int(!failed));
+        return !failed;
+    }
+};
+thread_local DisplayCopy display_copy;
+}
+#endif
+TextureRuntime::~TextureRuntime() {
+#ifdef MONO3DS_H36S
+    display_copy.program.Release();
+    display_copy.vao.Release();
+    display_copy.sampler.Release();
+    display_copy.failed = false;
+#endif
+}
 
 u64 TextureRuntime::GetResourceTick() {
     return renderer.GetCurrentFrame();
@@ -345,6 +394,53 @@ bool TextureRuntime::BlitTextures(Surface& source, Surface& dest,
     source.Attach(GL_READ_FRAMEBUFFER, blit.src_level, blit.src_layer);
     dest.Attach(GL_DRAW_FRAMEBUFFER, blit.dst_level, blit.dst_layer);
 
+
+
+#ifdef MONO3DS_H36S
+    if (H36Timing::display_pass) {
+        const auto& r = blit.src_rect;
+        const auto& w = blit.dst_rect;
+        auto& t = H36Timing::paths;
+        ++t.blits;
+        t.flips += r.top < r.bottom;
+        t.conversions += source.pixel_format != dest.pixel_format;
+        if (H36Timing::phase == 's') {
+            const auto start = H36Timing::Clock::now();
+            glFinish();
+            t.drain_ms += std::chrono::duration<double,std::milli>(H36Timing::Clock::now()-start).count();
+            ++t.drains;
+        }
+        // The default blit handles scaling, partial updates, aliases, MSAA and custom textures.
+        if (source.type == SurfaceType::Color && dest.type == SurfaceType::Color &&
+            source.Handle() != dest.Handle() && source.texture_type == TextureType::Texture2D &&
+            dest.texture_type == TextureType::Texture2D && !source.IsCustom() && !dest.IsCustom() &&
+            source.sample_count == 1 && dest.sample_count == 1 &&
+            !blit.src_level && !blit.dst_level && !w.left && !w.bottom &&
+            w.right == dest.GetScaledWidth() && w.top == dest.GetScaledHeight() &&
+            r.right > r.left && r.bottom > r.top && r.right <= source.GetScaledWidth() &&
+            r.bottom <= source.GetScaledHeight() && r.right-r.left == w.right && r.bottom-r.top == w.top) {
+            ++t.eligible;
+            if ((H36Timing::phase == 'w' || H36Timing::phase == 'b' || H36Timing::use_copy) &&
+                display_copy.Init()) {
+                OpenGLState pass{};
+                pass.blend.enabled = false;
+                pass.draw.draw_framebuffer = state.draw.draw_framebuffer;
+                pass.draw.vertex_array = display_copy.vao.handle;
+                pass.draw.shader_program = display_copy.program.handle;
+                pass.viewport.width = w.right;
+                pass.viewport.height = w.top;
+                pass.texture_units[0].texture_2d = source.Handle();
+                pass.texture_units[0].sampler = display_copy.sampler.handle;
+                pass.Apply();
+                glUniform2i(0, r.left, r.bottom-1);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                state.Apply();
+                ++t.copied;
+                return true;
+            }
+        }
+    }
+#endif
     // Note: shadow map is treated as RGBA8 format in PICA, as well as in the rasterizer cache, but
     // doing linear intepolation componentwise would cause incorrect value.
     const GLbitfield buffer_mask = MakeBufferMask(source.type);

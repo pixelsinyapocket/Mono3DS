@@ -179,3 +179,6 @@ CLAUDE.md
 /reports/
 /notes/
 /MONO3DS.md
+
+# Local upstream Android DS runtime (see README)
+/src/android/app/src/main/jniLibs/arm64-v8a/libmelondsds.so

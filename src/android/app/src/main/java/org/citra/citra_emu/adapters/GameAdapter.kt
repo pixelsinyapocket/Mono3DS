@@ -136,6 +136,11 @@ class GameAdapter(
         }
         lastClickTime = SystemClock.elapsedRealtime()
 
+        if (game.fileType == "Nintendo DS") {
+            view.context.startActivity(Intent(view.context,
+                org.citra.citra_emu.activities.DsActivity::class.java).setData(android.net.Uri.parse(game.path)))
+            return
+        }
         if (!gameExists(game)) return
 
         val action = HomeNavigationDirections.actionGlobalEmulationActivity(game)
@@ -230,6 +235,13 @@ class GameAdapter(
             if (game.path == preferences.getString("monoLastPlayed", null)) {
                 binding.textCompany.visibility = View.VISIBLE
                 binding.textCompany.setText(R.string.mono_continue)
+            } else if (game.valid && game.titleId == 0x0004000000055E00L) {
+                binding.textCompany.visibility = View.VISIBLE
+                binding.textCompany.setText(R.string.mono_profile_tested)
+            } else if (game.valid && (game.titleId == 0x000400000011C500L ||
+                    game.titleId == 0x0004000000033500L || game.titleId == 0x0004000000164800L)) {
+                binding.textCompany.visibility = View.VISIBLE
+                binding.textCompany.setText(R.string.mono_profile_experimental)
             } else {
                 binding.textCompany.text = game.company
             }
@@ -524,6 +536,13 @@ class GameAdapter(
             context.getString(R.string.game_context_file) + " " + game.filename
         bottomSheetView.findViewById<TextView>(R.id.about_game_filetype).text =
             context.getString(R.string.game_context_type) + " " + game.fileType
+
+        bottomSheetView.findViewById<MaterialButton>(R.id.mono_profile_editor).setOnClickListener {
+            bottomSheetDialog.dismiss()
+            MonoProfileDialog().apply {
+                arguments = android.os.Bundle().apply { putString("source", game.path) }
+            }.show(activity.supportFragmentManager, "monoProfile")
+        }
 
         val insertButton = bottomSheetView.findViewById<MaterialButton>(
             R.id.insert_cartridge_button

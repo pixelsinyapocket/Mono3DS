@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "video_core/renderer_opengl/h36s_timing.h"
 #include <type_traits>
 #include <boost/container/small_vector.hpp>
 #include <boost/range/iterator_range.hpp>
@@ -365,7 +366,16 @@ bool RasterizerCache<T>::AccelerateDisplayTransfer(const Pica::DisplayTransferCo
         .src_rect = src_rect,
         .dst_rect = dst_rect,
     };
-    runtime.BlitTextures(src_surface, dst_surface, texture_blit);
+    {
+        H36_TIME(display_blit);
+#ifdef MONO3DS_H36S
+        H36Timing::display_pass = H36Timing::phase != 0 || H36Timing::use_copy;
+#endif
+        runtime.BlitTextures(src_surface, dst_surface, texture_blit);
+#ifdef MONO3DS_H36S
+        H36Timing::display_pass = false;
+#endif
+    }
 
     InvalidateRegion(dst_params.addr, dst_params.size, dst_surface_id);
     return true;
@@ -1454,6 +1464,10 @@ void RasterizerCache<T>::FlushRegion(PAddr addr, u32 size, SurfaceId flush_surfa
             if (boost::icl::is_empty(download_interval)) {
                 continue;
             }
+#ifdef MONO3DS_H36S
+            ++H36Timing::times.readbacks;
+            if (H36Timing::Synthetic()) H36Timing::paths.unsafe = true;
+#endif
             DownloadSurface(surface, download_interval);
         }
     }
@@ -1469,6 +1483,9 @@ void RasterizerCache<T>::FlushAll() {
 
 template <class T>
 void RasterizerCache<T>::InvalidateRegion(PAddr addr, u32 size, SurfaceId region_owner_id) {
+#ifdef MONO3DS_H36S
+        ++H36Timing::times.invalidations;
+#endif
     if (size == 0) [[unlikely]] {
         return;
     }
@@ -1519,6 +1536,9 @@ SurfaceId RasterizerCache<T>::CreateSurface(const SurfaceParams& params,
                                             const SurfaceFlagBits& initial_flags) {
     const SurfaceId surface_id = [&] {
         const u64 resource_recycle_tick = runtime.GetResourceRecycleTick();
+#ifdef MONO3DS_H36S
+        ++H36Timing::times.created;
+#endif
         // Try to find a matching texture in the deletion queue
         const auto it = std::find_if(sentenced.begin(), sentenced.end(), [&](const auto& entry) {
             const Surface& surface = slot_surfaces[entry.surface_id];
@@ -1535,6 +1555,9 @@ SurfaceId RasterizerCache<T>::CreateSurface(const SurfaceParams& params,
         });
         // If a matching texture was found in the deletion queue, recycle it.
         if (it != sentenced.end()) {
+#ifdef MONO3DS_H36S
+        ++H36Timing::times.recycled;
+#endif
             const SurfaceId surface_id = it->surface_id;
             sentenced.erase(it);
             return surface_id;

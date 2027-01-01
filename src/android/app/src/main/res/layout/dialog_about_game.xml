@@ -178,7 +178,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                app:constraint_referenced_ids="application_settings,cheats,insert_cartridge_button,compress_decompress,delete_cache"
+                app:constraint_referenced_ids="application_settings,mono_profile_editor,cheats,insert_cartridge_button,compress_decompress,delete_cache"
                 app:flow_horizontalAlign="start"
                 app:flow_horizontalBias="0"
                 app:flow_horizontalGap="8dp"
@@ -205,6 +205,13 @@
                 android:layout_height="wrap_content"
                 android:contentDescription="@string/cheats"
                 android:text="@string/cheats" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/mono_profile_editor"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Mono3DS profile" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/insert_cartridge_button"

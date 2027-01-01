@@ -11,6 +11,9 @@
 #include <utility>
 #include <vector>
 #include <QDir>
+#include <QFile>
+#include <QRegularExpression>
+#include <QtEndian>
 #include <QFileInfo>
 #include "citra_qt/compatibility_list.h"
 #include "citra_qt/game_list.h"
@@ -52,6 +55,49 @@ void GameListWorker::AddFstEntriesToGameList(const std::string& dir_path, unsign
         const std::string physical_name = directory + DIR_SEP + virtual_name;
         const bool is_dir = FileUtil::IsDirectory(physical_name);
         if (!is_dir && HasSupportedFileExtension(physical_name)) {
+#ifdef _WIN32
+            const QString nds_path = QString::fromStdString(physical_name);
+            if (nds_path.endsWith(QStringLiteral(".nds"), Qt::CaseInsensitive)) {
+                QFile f(nds_path);
+                if (!f.open(QIODevice::ReadOnly) || f.size() < 512)
+                    return true;
+                auto* row = new GameListItemPath(nds_path, {}, 0, 0, Service::FS::MediaType::SDMC, false, false);
+                auto title = QFileInfo(nds_path).completeBaseName();
+                title.remove(QRegularExpression(QStringLiteral(R"(^\d{4} - )")));
+                title.remove(QRegularExpression(QStringLiteral(R"((?:\s*\([^()]*\))+$)")));
+                title.replace(QRegularExpression(QStringLiteral("^Pokemon(?: -)? ")),
+                              QStringLiteral("Pokémon "));
+                row->setData(title, GameListItemPath::TitleRole);
+                row->setData(nds_path, Qt::ToolTipRole);
+                row->setData(QStringLiteral("Nintendo DS"), GameListItemPath::ProfileRole);
+                // The banner is stored as 16 tiled 4-bpp blocks, with a BGR555 palette.
+                if (UISettings::values.game_list_icon_size.GetValue() != UISettings::GameListIconSize::NoIcon && f.seek(0x68)) {
+                    const auto offset = f.read(4);
+                    if (offset.size() == 4 && f.seek(qFromLittleEndian<quint32>(offset.data()))) {
+                        const auto banner = f.read(0x240);
+                        if (banner.size() == 0x240 && banner[0] != 0) {
+                            QImage icon(32, 32, QImage::Format_ARGB32);
+                            for (int y = 0; y < 32; ++y) {
+                                for (int x = 0; x < 32; ++x) {
+                                    int tile = (y / 8) * 4 + x / 8;
+                                    int pixel = 32 + tile * 32 + (y % 8) * 4 + (x % 8) / 2;
+                                    int index = (quint8(banner[pixel]) >> (4 * (x & 1))) & 15;
+                                    auto c = qFromLittleEndian<quint16>(banner.data() + 544 + index * 2);
+                                    icon.setPixel(x, y, index ? qRgb((c & 31)*255/31, ((c >> 5)&31)*255/31,
+                                        ((c >> 10)&31)*255/31) : 0);
+                                }
+                            }
+                            row->setData(QPixmap::fromImage(icon), Qt::DecorationRole);
+                        }
+                    }
+                }
+                emit EntryReady({row, new GameListItemCompat(QStringLiteral("99")),
+                                 new GameListItem(QStringLiteral("DS")),
+                                 new GameListItem(QStringLiteral("Nintendo DS")),
+                                 new GameListItemSize(f.size()), new GameListItemPlayTime(0)}, parent_dir);
+                return true;
+            }
+#endif
             std::unique_ptr<Loader::AppLoader> loader = Loader::GetLoader(physical_name);
             if (!loader) {
                 return true;

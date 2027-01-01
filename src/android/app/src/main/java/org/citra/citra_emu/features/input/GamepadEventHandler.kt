@@ -282,6 +282,11 @@ class GamepadEventHandler(
         return handled
     }
 
+    // Both directions must be processed even at rest to release mapped buttons.
+    private val directions = intArrayOf(1, -1)
+    private val axisKeys = Array(64) { arrayOf(it to 1, it to -1) }
+    private val stickValues = FloatArray(4)
+
     fun handleMotionEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
             reset()
@@ -289,7 +294,8 @@ class GamepadEventHandler(
         }
         val device = event.device ?: return false
         val descriptor = device.descriptor
-        val stickAccumulator = HashMap<Int, Pair<Float, Float>>()
+        stickValues.fill(0f)
+        var mapped = 0
 
         for (range in device.motionRanges) {
             val axis = range.axis
@@ -301,37 +307,32 @@ class GamepadEventHandler(
                 else -> 0
             }
 
-            for (dir in intArrayOf(1, -1)) {
+            for (index in directions.indices) {
+                val dir = directions[index]
                 // treat this movement as TWO movements: one that is the actual movement and
                 // one that is a movement to position 0 in the opposite direction. This ensures
                 // axis->button combos get correctly released.
-                val axisPair = Pair(axis, dir)
+                val axisPair = axisKeys.getOrNull(axis)?.get(index) ?: Pair(axis, dir)
                 val magnitude = if (dir == activeDirection) abs(value) else 0f
 
                 // Axis to Axis mappings
                 InputMappingManager.getOutAxesForAxis(axisPair).forEach { (outAxis, outDir) ->
                     val component = GamepadHelper.getJoystickComponent(outAxis) ?: return@forEach
-                    val current =
-                        stickAccumulator.getOrDefault(component.joystickType, Pair(0f, 0f))
-                    val contribution = magnitude * outDir
-                    stickAccumulator[component.joystickType] = if (component.isVertical) {
-                        Pair(current.first, contribution + current.second)
-                    } else {
-                        Pair(contribution + current.first, current.second)
-                    }
+                    val stick = if (component.joystickType == NativeLibrary.ButtonType.STICK_LEFT) 0 else 1
+                    mapped = mapped or (1 shl stick)
+                    val offset = stick * 2 + if (component.isVertical) 1 else 0
+                    stickValues[offset] += magnitude * outDir
                 }
 
                 updateButtonsForAxisMovement(axisPair, magnitude, descriptor)
             }
         }
-        stickAccumulator.forEach { (outAxis, value) ->
-            NativeLibrary.onGamePadMoveEvent(
-                device.descriptor,
-                outAxis,
-                value.first,
-                value.second
-            )
-        }
+        if (mapped and 1 != 0) NativeLibrary.onGamePadMoveEvent(
+            descriptor, NativeLibrary.ButtonType.STICK_LEFT, stickValues[0], stickValues[1]
+        )
+        if (mapped and 2 != 0) NativeLibrary.onGamePadMoveEvent(
+            descriptor, NativeLibrary.ButtonType.STICK_C, stickValues[2], stickValues[3]
+        )
 
         return true
     }

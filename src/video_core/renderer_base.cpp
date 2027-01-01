@@ -1,3 +1,6 @@
+#include "common/mono_wait.h"
+#include "common/mono_view.h"
+#include <bit>
 // Copyright 2015-2026 Citra Emulator Project / Azahar Emulator Project
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
@@ -5,8 +8,13 @@
 #include "common/settings.h"
 #include "common/mono_settings.h"
 #include "core/core.h"
+#include <chrono>
 #include "core/frontend/emu_window.h"
+#include "core/frontend/mono_oot.h"
+#include "core/frontend/mono_sun.h"
 #include "core/frontend/mono_profile.h"
+#include "core/frontend/mono_presentation.h"
+#include "core/frontend/mono_capture.h"
 #include "core/hle/kernel/kernel.h"
 #include "core/memory.h"
 #include "core/hle/service/hid/hid.h"
@@ -20,6 +28,9 @@ namespace VideoCore {
 RendererBase::RendererBase(Core::System& system_, Frontend::EmuWindow& window,
                            Frontend::EmuWindow* secondary_window_)
     : system{system_}, render_window{window}, secondary_window{secondary_window_} {
+    MonoInput::touching = false;
+    MonoInput::cancel_move = false;
+    MonoInput::observed = MonoInput::Wait::Unknown;
     // A state load can reuse a window that still has a visible panel.
     if (window.GetFramebufferLayout().bottom_overlay) {
         window.TouchReleased();
@@ -95,6 +106,9 @@ void RendererBase::PreparePresentation(const Pica::PicaCore& pica) {
         return;
     }
 
+    if (Mono3DS::Oot::enabled || Mono3DS::Sun::enabled)
+        return; // The gameplay callback owns the automatic layout for this revision.
+
     // Addresses, swaps and timing do not establish inactivity. A static map may
     // use the very same buffer throughout a game. Only suppress proven blanks.
     const auto black = [&](unsigned screen, Pica::ColorFill fill) {
@@ -120,7 +134,15 @@ void RendererBase::PreparePresentation(const Pica::PicaCore& pica) {
     }
 
     const auto current = Mono3DS::detected.load();
-    const auto candidate = bottom_black ? Screens::Top : top_black ? Screens::Bottom : Screens::Dual;
+    // Feed proven fills into the same conservative policy as the DS adapter.
+    // Keep the existing GSP timing, drag guard and profile precedence below.
+    using namespace MonoView;
+    const auto surface = Resolve({bottom_black ? Confidence::Inactive :
+                                  top_black ? Confidence::Confirmed : Confidence::Unknown,
+                                  top_black ? Relevance::Inactive : Relevance::Essential,
+                                  bottom_black ? Relevance::Inactive : Relevance::Essential}).surface;
+    const auto candidate = surface == Surface::Primary ? Screens::Top :
+                           surface == Surface::Secondary ? Screens::Bottom : Screens::Dual;
     if (candidate != lcd.candidate) {
         lcd.candidate = candidate;
         lcd.stable = 0;
@@ -141,6 +163,11 @@ void RendererBase::PreparePresentation(const Pica::PicaCore& pica) {
         } else if (current != Screens::Overlay || lcd.blackout || lcd.stable >= 120) {
             next = Screens::Dual;
         }
+    } else if (current == Screens::Overlay && candidate == Screens::Top) {
+        // A returning LCD can go blank again during the dual-layout cooldown.
+        // Dismiss only its cover, without moving the primary image.
+        if (lcd.stable >= 2)
+            next = Screens::Top;
     } else if (lcd.stable >= 18 && !lcd.cooldown) {
         next = candidate;
     } else if (current != candidate && current != Screens::Dual && current != Screens::Overlay) {
@@ -156,6 +183,12 @@ void RendererBase::PreparePresentation(const Pica::PicaCore& pica) {
     }
     const auto previous = Mono3DS::CurrentScreens();
     Mono3DS::detected = next;
+    const auto id = Mono3DS::running_build;
+    if (id.title == 0x0004000000164800ULL && !id.revision &&
+        id.text == Mono3DS::FindCaptureBuild(id.title)->text_id) {
+        LOG_INFO(Render, "Mono3DS Sun LCD {} -> {} top_black={} bottom_black={}",
+                 static_cast<int>(current), static_cast<int>(next), top_black, bottom_black);
+    }
     if (!Mono3DS::peek_held && previous != Mono3DS::CurrentScreens()) {
         UpdateCurrentFramebufferLayout(false);
         Core::PerfStats::game_frames_updated = true;
@@ -166,12 +199,26 @@ void RendererBase::EndFrame() {
     current_frame++;
 
     system.perf_stats->EndSystemFrame();
+    if (Settings::values.record_frame_times && Mono3DS::Sun::enabled) {
+        const auto work = system.perf_stats->GetLastSystemFrameTime();
+        if (work > std::chrono::milliseconds{16})
+            LOG_INFO(Render, "Sun slow frame={} work_us={}", current_frame,
+                     std::chrono::duration_cast<std::chrono::microseconds>(work).count());
+    }
 
     render_window.PollEvents();
 
     const bool regular_sample = current_frame % 3 == 0;
+    const bool oot = Mono3DS::Oot::enabled;
+    const bool sun = Mono3DS::Sun::enabled;
+    // A fixed per-game presentation never consumes automatic Sun decisions.
+    // Temporary peeks and manual switches still track the live context.
     if (Mono3DS::process_id && render_window.GetFramebufferLayout().bottom_overlay &&
-        Mono3DS::detector.ShouldSample(regular_sample)) {
+        (!sun || Mono3DS::preset_mode == Mono3DS::Screens::Auto) &&
+        ((oot || sun) ? regular_sample : Mono3DS::detector.ShouldSample(regular_sample))) {
+        using SampleClock = std::chrono::steady_clock;
+        const bool measure_sun = sun && Settings::values.record_frame_times;
+        const auto started = measure_sun ? SampleClock::now() : SampleClock::time_point{};
         const auto process = system.Kernel().GetProcessById(Mono3DS::process_id);
         const auto read = [this, &process](u32 address) -> std::optional<u32> {
             auto& memory = system.Memory();
@@ -179,8 +226,86 @@ void RendererBase::EndFrame() {
                 return std::nullopt;
             return memory.Read32(*process, address);
         };
-        const bool changed = Mono3DS::detector.Tick(read, regular_sample);
-        if (changed || Mono3DS::refresh) {
+        if (Mono3DS::refresh)
+            Mono3DS::RestoreFieldModules(read);
+        if (sun) {
+            const auto next = Mono3DS::Sun::detector.Sample(read);
+            const auto kind = Mono3DS::PresentationPanel(Mono3DS::Sun::detector.PanelFor(next, read));
+            if (measure_sun && Mono3DS::Sun::detector.transfer_samples == 1)
+                LOG_INFO(Render, "Sun bridge from={} module={} layers={}",
+                         static_cast<int>(Mono3DS::Sun::scene.load()),
+                         static_cast<int>(Mono3DS::Sun::detector.module), read(0x63dd68).value_or(0));
+            if (measure_sun) {
+                static thread_local std::chrono::nanoseconds elapsed{};
+                static thread_local unsigned samples{};
+                elapsed += std::chrono::duration_cast<std::chrono::nanoseconds>(SampleClock::now() - started);
+                if (++samples == 120) {
+                    LOG_INFO(Render, "Mono3DS Sun detector mean {} ns over 120 samples",
+                             elapsed.count() / samples);
+                    samples = 0;
+                    elapsed = {};
+                }
+            }
+            if ((next != Mono3DS::Sun::scene || kind != Mono3DS::panel) &&
+                !render_window.IsTouchHeld() && !Mono3DS::dragging) {
+                const bool layout_changed = kind != Mono3DS::panel ||
+                    !Mono3DS::Sun::SamePresentation(Mono3DS::Sun::scene.load(), next);
+                Mono3DS::focus = kind == Mono3DS::Panel::ConfirmDialog ? 1 :
+                    kind == Mono3DS::Panel::HeldSource && Mono3DS::held_mask
+                    ? static_cast<int>(std::countr_zero(Mono3DS::held_mask.load())) : 0;
+                if (kind == Mono3DS::Panel::Team && Mono3DS::replacement) {
+                    for (int i = 1; i < Mono3DS::team_count; ++i) {
+                        if (Mono3DS::team[i].hp) {
+                            Mono3DS::focus = i;
+                            break;
+                        }
+                    }
+                }
+                Mono3DS::panel = kind;
+                Mono3DS::Sun::scene = next;
+                Mono3DS::detected = Mono3DS::Sun::LayoutFor(next);
+                const auto before_layout = measure_sun ? SampleClock::now() : SampleClock::time_point{};
+                if (layout_changed && !Mono3DS::peek_held &&
+                    Mono3DS::manual == Mono3DS::Screens::Auto && Mono3DS::preset_mode == Mono3DS::Screens::Auto) {
+                    UpdateCurrentFramebufferLayout(false);
+                    Core::PerfStats::game_frames_updated = true;
+                }
+                if (measure_sun && layout_changed) {
+                    const auto cost = std::chrono::duration_cast<std::chrono::microseconds>(
+                        SampleClock::now() - before_layout);
+                    LOG_INFO(Render, "Sun presentation frame={} update_us={}", current_frame, cost.count());
+                }
+                if (measure_sun && next == Mono3DS::Sun::Scene::Unknown) {
+                    LOG_INFO(Render, "Sun transition module={} layers={} ui={:x}/{:x}/{:x}/{:x}",
+                             static_cast<int>(Mono3DS::Sun::detector.module),
+                             read(0x63dd68).value_or(0), read(0x67293c).value_or(0),
+                             read(0x67294c).value_or(0), read(0x6729ac).value_or(0),
+                             read(0x6729bc).value_or(0));
+                }
+                const auto& frame = render_window.GetFramebufferLayout();
+                LOG_INFO(Render, "Mono3DS Sun scene {} preset={} manual={} top={} bottom={} panel={} rect={}x{}",
+                         static_cast<int>(next), Mono3DS::Value(Mono3DS::Mode),
+                         static_cast<int>(Mono3DS::manual.load()), frame.top_screen_enabled,
+                         frame.bottom_screen_enabled, static_cast<int>(frame.mono_panel),
+                         frame.bottom_screen.GetWidth(), frame.bottom_screen.GetHeight());
+            }
+        } else if (oot) {
+            const auto next = Mono3DS::Oot::detector.Sample(read);
+            if (next != Mono3DS::detected && !render_window.IsTouchHeld() && !Mono3DS::dragging) {
+                const auto previous = Mono3DS::CurrentScreens();
+                // A manually visible LCD stays visible, but its touch rectangle
+                // changes when entering or leaving the map and equipment pages.
+                const bool resized = (Mono3DS::peek_held || previous == Mono3DS::Screens::Overlay) &&
+                    (next == Mono3DS::Screens::Overlay || Mono3DS::detected == Mono3DS::Screens::Overlay);
+                Mono3DS::detected = next;
+                if (resized || (!Mono3DS::peek_held && previous != Mono3DS::CurrentScreens())) {
+                    UpdateCurrentFramebufferLayout(false);
+                    Core::PerfStats::game_frames_updated = true;
+                }
+                LOG_INFO(Render, "Mono3DS AQEE {}", next == Mono3DS::Screens::Top ? "play" :
+                         next == Mono3DS::Screens::Overlay ? "pause" : "fallback");
+            }
+        } else if (Mono3DS::detector.Tick(read, regular_sample) || Mono3DS::refresh) {
             const auto scene = Mono3DS::detector.current;
             const bool watch = scene == Mono3DS::State::Field &&
                                Mono3DS::detector.profile &&
@@ -191,18 +316,41 @@ void RendererBase::EndFrame() {
                 Mono3DS::map_visible = false;
                 map_frames = 0;
             }
-            const auto kind = scene == Mono3DS::State::NativeMenu ? Mono3DS::Panel::Pause
+            const auto kind = Mono3DS::PresentationPanel(scene == Mono3DS::State::NativeMenu ? Mono3DS::Panel::Pause
+                            : scene == Mono3DS::State::FieldReceipt ? Mono3DS::Panel::Notice
+                            : scene == Mono3DS::State::FieldBag ? Mono3DS::Panel::BagRows
+                            : scene == Mono3DS::State::ItemDialog ? Mono3DS::Panel::ItemDialog
+                            : scene == Mono3DS::State::QuantityDialog ? Mono3DS::Panel::QuantityDialog
+                            : scene == Mono3DS::State::ConfirmDialog ? Mono3DS::Panel::ConfirmDialog
+                            : scene == Mono3DS::State::SummaryCard ? Mono3DS::Panel::SummaryCard
+                            : scene == Mono3DS::State::FieldSource ? Mono3DS::Panel::HeldSource
+                            : scene == Mono3DS::State::FieldGrid ? Mono3DS::Panel::FieldTeam
+                            : scene == Mono3DS::State::FieldOrder ? Mono3DS::Panel::OrderSource
+                            : scene == Mono3DS::State::FieldSwap ? Mono3DS::Panel::OrderTarget
+                            : scene == Mono3DS::State::FieldTransfer ? Mono3DS::Panel::HeldTarget
+                            : scene == Mono3DS::State::FieldCommands ? Mono3DS::Panel::FieldActions
+                            : scene == Mono3DS::State::FieldItems ? Mono3DS::Panel::HeldActions
+                            : scene == Mono3DS::State::Pockets ? Mono3DS::Panel::Pockets
+                            : scene == Mono3DS::State::Inventory ? Mono3DS::Panel::Inventory
+                            : scene == Mono3DS::State::Use ? Mono3DS::Panel::Use
+                            : scene == Mono3DS::State::RestoreItems ? Mono3DS::Panel::RestoreItems
+                            : scene == Mono3DS::State::MemberActions ? Mono3DS::Panel::MemberActions
+                            : scene == Mono3DS::State::NextMember ? Mono3DS::Panel::Choice
+                            : scene == Mono3DS::State::Team ? Mono3DS::Panel::Team
                             : scene == Mono3DS::State::BattleActions ? Mono3DS::Panel::Actions
                             : scene == Mono3DS::State::Moves ? Mono3DS::Panel::Moves
-                                                            : Mono3DS::Panel::Full;
+                                                            : Mono3DS::Panel::Full);
             const bool visible = Mono3DS::ShowTouch(scene);
             const auto mode = Mono3DS::Presentation(scene);
             const bool mode_changed = Mono3DS::original.exchange(mode) != mode;
             const auto& view = render_window.GetFramebufferLayout();
             Mono3DS::panel = kind;
             Settings::values.mono_overlay = visible;
-            if (Mono3DS::refresh || view.minimap || view.bottom_screen_enabled != visible ||
-                (visible && (view.mono_panel != kind || mode_changed))) {
+            // Keep the live automatic decision underneath a manual peek. Closing
+            // it rebuilds the layout from these values, even after nested pages.
+            if (!Mono3DS::peek_held && (Mono3DS::refresh || view.minimap ||
+                view.bottom_screen_enabled != visible ||
+                (visible && (view.mono_panel != kind || mode_changed)))) {
                 UpdateCurrentFramebufferLayout(false);
             }
             // Capture only transitions, including failed recognition on the handheld.
@@ -219,6 +367,38 @@ void RendererBase::EndFrame() {
                          static_cast<int>(view.mono_panel));
             }
             Mono3DS::refresh = false;
+        }
+    }
+
+    // Use resolved UI state. Framebuffer address swaps, HID reads and
+    // throttling are not evidence that a game requires user interaction.
+    {
+        using namespace Mono3DS;
+        using MonoInput::Wait;
+        static thread_local MonoInput::Tracker waits;
+        static thread_local unsigned last_edges{};
+        if (current_frame == 1)
+            waits = {};
+        const auto& view = render_window.GetFramebufferLayout();
+        const auto kind = view.mono_panel;
+        const auto context = sun ? unsigned(Sun::scene.load()) :
+            active ? unsigned(detector.current) : unsigned(detected.load());
+        const bool keyboard = (sun && Sun::scene == Sun::Scene::Keyboard) ||
+            (active && (original == Original::Keyboard || text_input));
+        const auto prompt = keyboard ? Wait::Keyboard : kind == Panel::Moves ? Wait::Moves :
+            kind != Panel::Full || (oot && detected == Screens::Overlay) ? Wait::Choice :
+            Wait::Unknown;
+        const auto count = MonoInput::edges.load(std::memory_order_relaxed);
+        const bool touch = MonoInput::touching.load(std::memory_order_relaxed);
+        const auto result = waits.Observe(prompt, context, count != last_edges || touch, touch,
+                                          view.bottom_screen_enabled && !view.minimap);
+        last_edges = count;
+        if (MonoInput::observed.load(std::memory_order_relaxed) != result) {
+            MonoInput::observed = result;
+            static const bool trace = std::getenv("MONO_WAIT_TRACE") != nullptr;
+            if (trace)
+                LOG_INFO(Render, "Input context frame={} wait={} panel={} state={}",
+                         current_frame, MonoInput::Name(result), int(kind), context);
         }
     }
 

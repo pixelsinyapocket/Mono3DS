@@ -2,12 +2,14 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include "common/mono_wait.h"
 #include <cmath>
 #include <mutex>
 #include "common/settings.h"
 #include "core/3ds.h"
 #include "core/frontend/emu_window.h"
 #include "core/frontend/input.h"
+#include "core/frontend/mono_presentation.h"
 
 namespace Frontend {
 /// We need a global touch state that is shared across the different window instances
@@ -168,6 +170,24 @@ bool EmuWindow::TouchPressed(unsigned framebuffer_x, unsigned framebuffer_y) {
         static_cast<float>(framebuffer_y - framebuffer_layout.bottom_screen.top) /
         (framebuffer_layout.bottom_screen.bottom - framebuffer_layout.bottom_screen.top);
 
+    if (framebuffer_layout.overlay_crop) {
+        const auto [x, y, w, h] = Mono3DS::UnpackCrop(framebuffer_layout.overlay_crop);
+        touch_state->touch_x = (x + touch_state->touch_x * w) / 320.f;
+        touch_state->touch_y = (y + touch_state->touch_y * h) / 240.f;
+    }
+    if (framebuffer_layout.mono_panel == Mono3DS::Panel::Moves) {
+        constexpr float grid = float(Mono3DS::GridHeight) / Mono3DS::DetailHeight;
+        if (touch_state->touch_y >= grid) {
+            if (touch_state->touch_x >= .75f && !touch_state->touch_pressed) {
+                MonoInput::cancel_move = true;
+                return true;
+            }
+            return false;
+        }
+        // MapTouch already scales the optional information footer.
+        if (!Mono3DS::move_details)
+            touch_state->touch_y /= grid;
+    }
     if (framebuffer_layout.mono_panel != Mono3DS::Panel::Full &&
         !Mono3DS::MapTouch(framebuffer_layout.mono_panel, touch_state->touch_x, touch_state->touch_y)) {
         return false;
@@ -179,8 +199,11 @@ bool EmuWindow::TouchPressed(unsigned framebuffer_x, unsigned framebuffer_y) {
 
     if (!touch_state->touch_pressed) {
         touch_state->press_count++;
-        // Preserve short taps through one game input frame on the X menu.
-        touch_state->tap_polls = framebuffer_layout.mono_panel == Mono3DS::Panel::Pause ? 13 : 0;
+        // A short tap can fall between guest frames. Match the native controller
+        // pulse for grid/choice buttons, without extending original-screen drags.
+        const auto panel = framebuffer_layout.mono_panel;
+        touch_state->tap_polls = panel == Mono3DS::Panel::Pause ? 13
+                               : panel == Mono3DS::Panel::Full ? 0 : 9;
     }
     touch_state->touch_pressed = true;
     return true;
@@ -262,6 +285,7 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
         case Settings::LayoutOption::Mono3DS:
             layout = Layout::MonoFrameLayout(width, height, Settings::values.upright_screen.GetValue());
             if ((!layout.bottom_screen_enabled || layout.minimap || layout.mono_panel != framebuffer_layout.mono_panel ||
+                 layout.overlay_crop != framebuffer_layout.overlay_crop ||
                  layout.bottom_screen != framebuffer_layout.bottom_screen) && framebuffer_layout.bottom_overlay &&
                 framebuffer_layout.bottom_screen_enabled && touch_state) {
                 TouchReleased();
@@ -323,6 +347,9 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
     layout.render_3d_mode = stereo_option;
     if (!is_secondary) {
         Mono3DS::layout_enabled = layout.bottom_overlay;
+        Mono3DS::touch_crop = layout.overlay_crop;
+        if (layout.mono_panel != Mono3DS::Panel::Moves)
+            MonoInput::cancel_move = false;
         Mono3DS::displayed = layout.mono_panel;
         Mono3DS::touch_available = !layout.minimap && layout.bottom_overlay && layout.bottom_screen_enabled &&
                                    layout.mono_panel == Mono3DS::Panel::Full;

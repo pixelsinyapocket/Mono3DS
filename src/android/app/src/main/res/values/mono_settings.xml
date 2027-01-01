@@ -1,6 +1,6 @@
 <resources>
     <string name="mono_mode">Presentation</string>
-    <string name="mono_mode_help">Choose how Mono3DS displays this game.</string>
+    <string name="mono_mode_help">Automatic follows the game profile. Overlay keeps the touch screen visible over gameplay.</string>
     <string-array name="mono_mode_items">
         <item>Automatic</item>
         <item>Primary only</item>
@@ -35,8 +35,12 @@
     <string name="mono_opacity_help">Applies to the original touch screen overlay.</string>
     <string name="mono_menu_scale">Native menu scale</string>
     <string name="mono_menu_scale_help">Adjust Mono3DS battle and pause menus.</string>
-    <string name="mono_peek">Hold to peek</string>
-    <string name="mono_peek_help">Reserves the selected mapped button in the Mono3DS layout.</string>
+    <string name="mono_peek">Quick-peek button</string>
+    <string name="mono_peek_hold">Quick-peek behaviour</string>
+    <string name="mono_peek_hold_help">Toggle opens and closes the overlay on separate presses. Hold closes it on release.</string>
+    <string-array name="mono_peek_hold_items"><item>Toggle</item><item>Hold</item></string-array>
+    <integer-array name="mono_peek_hold_values"><item>0</item><item>1</item></integer-array>
+    <string name="mono_peek_help">Use this button to reveal the full touch screen. Use a different button for touch and drag.</string>
     <string-array name="mono_peek_items">
         <item>Off</item>
         <item>L3 (if unassigned)</item>
@@ -81,8 +85,8 @@
         <item>3</item>
         <item>4</item>
     </integer-array>
-    <string name="mono_map_enabled">AreaNav minimap</string>
-    <string name="mono_map_enabled_help">Hold peek for the complete navigation screen.</string>
+    <string name="mono_map_enabled">Compact map (experimental)</string>
+    <string name="mono_map_enabled_help">Requires Automatic mode and a supported game. Use quick-peek for the complete touch screen.</string>
     <string-array name="mono_map_enabled_items">
         <item>Off</item>
         <item>When detected</item>
@@ -121,6 +125,11 @@
     </integer-array>
     <string name="mono_quick_menu">Mono3DS quick menu</string>
     <string name="mono_continue">Continue Playing</string>
+    <string name="mono_profile_tested">Profile available · Earlier builds playtested</string>
+    <string name="mono_profile_experimental">Experimental profile available</string>
+    <string name="mono_shortcuts">Controller shortcuts\n\nLibrary · A to play, X for properties and Y to continue.\nIn game · R3 or Back opens the quick menu. Press L3 to toggle quick-peek. Hold mode is optional. Aim with the right stick and hold 3DS R to drag.\n\nCustom mappings take priority. Check Controls if a button is unavailable. Profile availability depends on the game revision and does not guarantee emulation compatibility.</string>
+    <string name="mono_feedback">Report a Mono3DS issue</string>
+    <string name="mono_source">Mono3DS on GitHub</string>
     <string name="mono_no_continue">No recently played game in this list.</string>
     <string name="mono_confirm_state_save">Replace the selected save state? Your in-game save is separate.</string>
     <string name="mono_confirm_state_load">Load this state and discard current unsaved progress?</string>

@@ -8,6 +8,8 @@
 #include "common/logging/log.h"
 #include "core/arm/arm_interface.h"
 #include "core/core.h"
+#include "core/frontend/mono_profile.h"
+#include "core/frontend/mono_sun.h"
 #include "core/hle/ipc_helpers.h"
 #include "core/hle/kernel/process.h"
 #include "core/hle/service/ldr_ro/cro_helper.h"
@@ -327,7 +329,11 @@ void RO::LoadCRO(Kernel::HLERequestContext& ctx, bool link_on_load_bug_fix) {
 
     system.InvalidateCacheRange(cro_address, cro_size);
 
-    LOG_INFO(Service_LDR, "CRO \"{}\" loaded at 0x{:08X}, fixed_end=0x{:08X}", cro.ModuleName(),
+    const auto module_name = cro.ModuleName();
+    if (Mono3DS::Sun::enabled && process->process_id == Mono3DS::process_id)
+        Mono3DS::Sun::modules_changed = true;
+    Mono3DS::OnInterfaceModule(process->process_id, module_name, true);
+    LOG_INFO(Service_LDR, "CRO \"{}\" loaded at 0x{:08X}, fixed_end=0x{:08X}", module_name,
              cro_address, cro_address + fix_size);
 
     rb.Push(ResultSuccess, fix_size);
@@ -366,7 +372,8 @@ void RO::UnloadCRO(Kernel::HLERequestContext& ctx) {
         return;
     }
 
-    LOG_INFO(Service_LDR, "Unloading CRO \"{}\"", cro.ModuleName());
+    const auto module_name = cro.ModuleName();
+    LOG_INFO(Service_LDR, "Unloading CRO \"{}\"", module_name);
 
     u32 fixed_size = cro.GetFixedSize();
 
@@ -398,6 +405,11 @@ void RO::UnloadCRO(Kernel::HLERequestContext& ctx) {
         LOG_ERROR(Service_LDR, "Error unmapping CRO {:08X}", result.raw);
     }
 
+    if (!result.IsError()) {
+        if (Mono3DS::Sun::enabled && process->process_id == Mono3DS::process_id)
+            Mono3DS::Sun::modules_changed = true;
+        Mono3DS::OnInterfaceModule(process->process_id, module_name, false);
+    }
     system.InvalidateCacheRange(cro_address, fixed_size);
 
     rb.Push(result);

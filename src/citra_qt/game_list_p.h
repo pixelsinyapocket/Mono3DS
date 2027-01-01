@@ -161,6 +161,7 @@ public:
     static constexpr int LongTitleRole = SortRole + 5;
     static constexpr int MediaTypeRole = SortRole + 6;
     static constexpr int CanInsertRole = SortRole + 7;
+    static constexpr int ProfileRole = SortRole + 8;
 
     GameListItemPath() = default;
     GameListItemPath(const QString& game_path, std::span<const u8> smdh_data, u64 program_id,
@@ -230,12 +231,17 @@ public:
                  QString::fromStdString(fmt::format("{:016X}", data(ProgramIdRole).toULongLong()))},
             };
 
-            const QString& row1 =
+            QString row1 =
                 display_texts.at(UISettings::values.game_list_row_1.GetValue()).simplified();
+            if (row1.isEmpty())
+                row1 = display_texts.at(UISettings::GameListText::FileName);
 
             if (role == SortRole)
                 return row1.toLower();
 
+            const auto profile = data(ProfileRole).toString();
+            if (!profile.isEmpty())
+                row1 += QStringLiteral("    ·    ") + profile;
             QString row2;
             const auto row_2_id = UISettings::values.game_list_row_2.GetValue();
             if (row_2_id != UISettings::GameListText::NoText) {
@@ -274,7 +280,7 @@ public:
         {QStringLiteral("3"),  {QStringLiteral("#f2d624"), QT_TR_NOOP("Bad"),        QT_TR_NOOP("App functions, but with major graphical or audio glitches. Unable to progress in specific areas due to glitches\neven with workarounds.")}},
         {QStringLiteral("4"),  {QStringLiteral("#ff0000"), QT_TR_NOOP("Intro/Menu"), QT_TR_NOOP("App is completely unplayable due to major graphical or audio glitches. Unable to progress past the Start\nScreen.")}},
         {QStringLiteral("5"),  {QStringLiteral("#828282"), QT_TR_NOOP("Won't Boot"), QT_TR_NOOP("The app crashes when attempting to startup.")}},
-        {QStringLiteral("99"), {QStringLiteral("#000000"), QT_TR_NOOP("Not Tested"), QT_TR_NOOP("The app has not yet been tested.")}}};
+        {QStringLiteral("99"), {QStringLiteral("#90a5bc"), QT_TR_NOOP("Not Tested"), QT_TR_NOOP("The app has not yet been tested.")}}};
         // clang-format on
 
         auto iterator = status_data.find(compatibility);
@@ -422,6 +428,7 @@ public:
                                                                   : QStringLiteral("bad_folder");
             setData(QIcon::fromTheme(icon_name).pixmap(icon_size), Qt::DecorationRole);
             setData(game_dir->path, Qt::DisplayRole);
+            setData(game_dir->path, Qt::ToolTipRole);
             break;
         }
         default:
