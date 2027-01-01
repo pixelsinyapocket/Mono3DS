@@ -6,6 +6,8 @@ import android.content.*;
 import android.database.Cursor;
 import android.graphics.*;
 import android.hardware.input.InputManager;
+import android.hardware.display.DisplayManager;
+import org.citra.citra_emu.display.HandheldDisplays;
 import org.citra.citra_emu.R;
 import org.citra.citra_emu.overlay.ControllerVisibility;
 import org.citra.citra_emu.utils.EmulationMenuSettings;
@@ -29,7 +31,7 @@ public final class DsActivity extends Activity {
       Bitmap b, short[] audio, int keys, int flags, int x, int y, int action);
   Screen screen;
   AudioTrack track;
-  boolean paused;
+  boolean paused, isPausedForDisplay;
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -360,6 +362,7 @@ public final class DsActivity extends Activity {
       Toast.makeText(this, "DS save failed. Check available storage.", Toast.LENGTH_LONG).show();
     stopGame();
     track.release();
+    screen.closePanel();
     screen = null;
     if (getIntent().getData() != null)
       finish();
@@ -368,8 +371,9 @@ public final class DsActivity extends Activity {
   }
   @Override
   protected void onPause() {
-    paused = true;
+    isPausedForDisplay = paused = true;
     if (screen != null) {
+      screen.closePanel();
       screen.reset();
       track.pause();
       saveGame();
@@ -379,9 +383,10 @@ public final class DsActivity extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
-    paused = false;
+    isPausedForDisplay = paused = false;
     immersive();
     if (screen != null) {
+      screen.updatePanel();
       track.play();
       screen.invalidate();
     }
@@ -419,6 +424,7 @@ public final class DsActivity extends Activity {
     card.addView(name, -1, dp(40));
     String[] labels = {"Resume", "Automatic layout", "Both screens", "Return to library"};
     for (int i = 0; i < 4; i++) {
+      if (screen.lower != null && (i == 1 || i == 2)) continue;
       final int index = i;
       boolean current = !screen.manual && (i == 1 && !screen.both || i == 2 && screen.both);
       Button b = action(labels[i] + (current ? "    ✓" : ""));
@@ -543,16 +549,107 @@ public final class DsActivity extends Activity {
   }
   final class Screen extends View implements InputManager.InputDeviceListener {
     final InputManager devices = getSystemService(InputManager.class);
+    final DisplayManager displays = getSystemService(DisplayManager.class);
+    Presentation panel;
+    View lower;
+    final Rect lowerSource = new Rect(0, 192, 256, 384);
+    final DisplayManager.DisplayListener displayChanges = new DisplayManager.DisplayListener() {
+      public void onDisplayAdded(int id) { updatePanel(); }
+      public void onDisplayRemoved(int id) { updatePanel(); }
+      public void onDisplayChanged(int id) { updatePanel(); }
+    };
+
+    void closePanel() {
+      Presentation old = panel;
+      panel = null;
+      lower = null;
+      if (old != null) {
+        clearTouches();
+        bottom.setEmpty();
+        old.dismiss();
+      }
+    }
+
+    void updatePanel() {
+      if (!HandheldDisplays.rgds || screen != this || !isAttachedToWindow() ||
+          DsActivity.this.isFinishing() || DsActivity.this.isDestroyed() || DsActivity.this.isPausedForDisplay)
+        return;
+      Display target = null;
+      for (Display d : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
+        if (HandheldDisplays.isPair(getDisplay(), d)) {
+          target = d;
+          break;
+        }
+      }
+      if (panel != null && panel.isShowing() && target != null &&
+          panel.getDisplay().getDisplayId() == target.getDisplayId()) return;
+      closePanel();
+      if (target == null) return;
+      Presentation next = new Presentation(DsActivity.this, target);
+      next.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE |
+          WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+      View touchView = new View(next.getContext()) {
+        @Override protected void onDraw(Canvas canvas) {
+          if (lower != this) return;
+          canvas.drawColor(Color.BLACK);
+          fit(bottom, 0, 0, getWidth(), getHeight());
+          canvas.drawBitmap(bitmap, lowerSource, bottom, null);
+          drawCursor(canvas);
+        }
+        @Override public boolean onTouchEvent(MotionEvent event) {
+          if (lower != this || paused) return true;
+          int kind = event.getActionMasked();
+          if (kind == MotionEvent.ACTION_DOWN && bottom.contains((int)event.getX(), (int)event.getY())) {
+            stylus = event.getPointerId(0);
+            drag = tap = true;
+          }
+          int i = event.findPointerIndex(stylus);
+          if (i >= 0 && !bottom.isEmpty()) setStylus(event.getX(i), event.getY(i));
+          if (kind == MotionEvent.ACTION_CANCEL || kind == MotionEvent.ACTION_UP ||
+              (kind == MotionEvent.ACTION_POINTER_UP && i == event.getActionIndex())) {
+            stylus = -1;
+            drag = false;
+            if (kind == MotionEvent.ACTION_CANCEL) tap = false;
+          }
+          return true;
+        }
+      };
+      next.setContentView(touchView);
+      next.setOnDismissListener(d -> { if (panel == next) closePanel(); });
+      try {
+        next.show();
+        clearTouches();
+        action = -1;
+        n = 0;
+        bottom.setEmpty();
+        panel = next;
+        lower = touchView;
+        invalidate();
+      } catch (WindowManager.InvalidDisplayException | WindowManager.BadTokenException ex) {
+        android.util.Log.w("Mono3DS", "Second DS screen unavailable", ex);
+      }
+    }
+
+    void setStylus(float px, float py) {
+      x = Math.max(0, Math.min(255, (int)((px - bottom.left) * 256 / bottom.width())));
+      y = Math.max(0, Math.min(191, (int)((py - bottom.top) * 192 / bottom.height())));
+    }
     final DsTouchPad controls = new DsTouchPad(getResources().getDisplayMetrics().density);
     boolean showControls;
     int stylus = -1, padPointers, touchLatch;
 
     @Override protected void onAttachedToWindow() {
       super.onAttachedToWindow();
+      if (HandheldDisplays.rgds) {
+        displays.registerDisplayListener(displayChanges, getHandler());
+        updatePanel();
+      }
       devices.registerInputDeviceListener(this, getHandler());
       updateControls();
     }
     @Override protected void onDetachedFromWindow() {
+      if (HandheldDisplays.rgds) displays.unregisterDisplayListener(displayChanges);
+      closePanel();
       devices.unregisterInputDeviceListener(this);
       reset();
       super.onDetachedFromWindow();
@@ -606,6 +703,7 @@ public final class DsActivity extends Activity {
       action = -1;
     }
     void toggle() {
+      if (lower != null) return;
       manual = !manual;
       stylus = -1;
       drag = tap = false;
@@ -613,6 +711,7 @@ public final class DsActivity extends Activity {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
       int kind = e.getActionMasked();
+      if (lower != null && !showControls) return true;
       if (paused || kind == MotionEvent.ACTION_CANCEL) {
         clearTouches();
         return true;
@@ -638,7 +737,7 @@ public final class DsActivity extends Activity {
               selected = true;
               break;
             }
-          if (!selected && stylus == -1 && bottom.contains(px, py)) {
+          if (lower == null && !selected && stylus == -1 && bottom.contains(px, py)) {
             stylus = id;
             tap = drag = true;
           }
@@ -646,7 +745,7 @@ public final class DsActivity extends Activity {
       }
       if (kind == MotionEvent.ACTION_UP || kind == MotionEvent.ACTION_POINTER_UP) {
         padPointers &= ~(1 << id);
-        if (stylus == id) {
+        if (lower == null && stylus == id) {
           stylus = -1;
           drag = false;
         }
@@ -656,10 +755,8 @@ public final class DsActivity extends Activity {
         int pointer = e.getPointerId(i);
         if ((padPointers & (1 << pointer)) != 0)
           held |= controls.buttons(e.getX(i), e.getY(i));
-        if (pointer == stylus && !bottom.isEmpty()) {
-          x = Math.max(0, Math.min(255, ((int) e.getX(i) - inset - bottom.left) * 256 / bottom.width()));
-          y = Math.max(0, Math.min(191, ((int) e.getY(i) - bottom.top) * 192 / bottom.height()));
-        }
+        if (lower == null && pointer == stylus && !bottom.isEmpty())
+          setStylus(e.getX(i) - inset, e.getY(i));
       }
       touchLatch |= held & ~controls.held;
       controls.held = held;
@@ -687,7 +784,7 @@ public final class DsActivity extends Activity {
           cursor = 90;
       }
       int out = stepGame(bitmap, samples, ((pad | latch) & 4095) | stick | controls.held | touchLatch,
-          (manual ? 1 : 0) | (both ? 2 : 0) | (touch ? 4 : 0) | (tap ? 8 : 0), x, y, action);
+          (lower != null ? 2 : manual ? 1 : both ? 2 : 0) | (touch ? 4 : 0) | (tap ? 8 : 0), x, y, action);
       action = -1;
       tap = false;
       latch = touchLatch = 0;
@@ -701,6 +798,17 @@ public final class DsActivity extends Activity {
       postInvalidateOnAnimation();
     }
     int lastFrame;
+    void drawCursor(Canvas c) {
+      if (cursor > 0) {
+        cursor--;
+        paint.setColor(0xffffffff);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(3);
+        c.drawCircle(bottom.left + x * bottom.width() / 256,
+            bottom.top + y * bottom.height() / 192, 8, paint);
+        paint.setStyle(Paint.Style.FILL);
+      }
+    }
     void drawScreens(Canvas c, int out) {
       int inset = showControls ? controls.inset : 0;
       int mode = out & 15, sel = (out >> 6) & 3, w = getWidth() - 2 * inset, h = getHeight();
@@ -711,6 +819,17 @@ public final class DsActivity extends Activity {
       n = (out >> 4) & 3;
       c.drawColor(0xff0d141e);
       fit(top, 0, 0, w, h);
+      if (lower != null) {
+        n = 0;
+        source.set(0, 0, 256, 192);
+        c.drawBitmap(bitmap, source, top, null);
+        lower.invalidate();
+        if (showControls) {
+          c.restore();
+          controls.draw(c);
+        }
+        return;
+      }
       bottom.setEmpty();
       if (mode == 1)
         bottom.set(top);
@@ -741,15 +860,7 @@ public final class DsActivity extends Activity {
       if (!bottom.isEmpty()) {
         source.set(0, 192, 256, 384);
         c.drawBitmap(bitmap, source, bottom, null);
-        if (cursor > 0) {
-          cursor--;
-          paint.setColor(0xffffffff);
-          paint.setStyle(Paint.Style.STROKE);
-          paint.setStrokeWidth(3);
-          c.drawCircle(bottom.left + x * bottom.width() / 256,
-              bottom.top + y * bottom.height() / 192, 8, paint);
-          paint.setStyle(Paint.Style.FILL);
-        }
+        drawCursor(c);
       }
       for (int i = 0; i < n; i++) {
         int row = top.height() / 10, b = top.top + row + i * (row + 5);

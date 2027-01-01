@@ -17,6 +17,7 @@
 #include <core/hle/service/cfg/cfg.h>
 #include "audio_core/dsp_interface.h"
 #include "common/arch.h"
+#include "core/frontend/paired_display.h"
 #include "core/frontend/mono_capture.h"
 #include "core/frontend/mono_panel.h"
 
@@ -514,7 +515,7 @@ void Java_org_citra_citra_1emu_NativeLibrary_surfaceChanged(JNIEnv* env,
 
 void Java_org_citra_citra_1emu_NativeLibrary_secondarySurfaceChanged(JNIEnv* env,
                                                                      [[maybe_unused]] jobject obj,
-                                                                     jobject surf) {
+                                                                     jobject surf, jboolean paired) {
     std::scoped_lock lock(surface_mutex);
 
     auto& system = Core::System::GetInstance();
@@ -524,6 +525,8 @@ void Java_org_citra_citra_1emu_NativeLibrary_secondarySurfaceChanged(JNIEnv* env
         s_secondary_surface = nullptr;
     }
     s_secondary_surface = ANativeWindow_fromSurface(env, surf);
+    const bool dual = paired && s_secondary_surface;
+    const bool layout_changed = Frontend::paired_display.exchange(dual) != dual;
     if (!s_secondary_surface) {
         return;
     }
@@ -543,6 +546,8 @@ void Java_org_citra_citra_1emu_NativeLibrary_secondarySurfaceChanged(JNIEnv* env
                     "Second Window does not exist in native.cpp but surface changed. Ignoring.");
     }
 
+    if (layout_changed)
+        Frontend::paired_layout_dirty = true;
     if (notify && system.IsPoweredOn()) {
         system.GPU().Renderer().NotifySurfaceChanged(true);
     }
@@ -559,6 +564,11 @@ void Java_org_citra_citra_1emu_NativeLibrary_secondarySurfaceDestroyed(
         s_secondary_surface = nullptr;
     }
 
+    if (Frontend::paired_display.exchange(false)) {
+        if (secondary_window)
+            secondary_window->OnTouchEvent(0, 0, false);
+        Frontend::paired_layout_dirty = true;
+    }
     LOG_INFO(Frontend, "Secondary Surface Destroyed");
 }
 

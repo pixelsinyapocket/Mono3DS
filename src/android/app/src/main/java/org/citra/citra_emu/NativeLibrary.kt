@@ -180,7 +180,7 @@ object NativeLibrary {
     external fun surfaceDestroyed()
 
     // Second window
-    external fun secondarySurfaceChanged(secondary_surface: Surface)
+    external fun secondarySurfaceChanged(secondary_surface: Surface, paired: Boolean)
     external fun secondarySurfaceDestroyed()
 
     /**

@@ -52,7 +52,8 @@ class SecondaryDisplay(val context: Context) : DisplayManager.DisplayListener {
     fun updateSurface() {
         val surface = pres?.getSurfaceHolder()?.surface
         if (surface != null && surface.isValid) {
-            NativeLibrary.secondarySurfaceChanged(surface)
+            NativeLibrary.secondarySurfaceChanged(surface, Build.VERSION.SDK_INT >= 30 &&
+                currentDisplayId >= 0 && HandheldDisplays.isPair(context.display, pres?.display))
         } else {
             Log.warning("SecondaryDisplay Attempted to update null or invalid surface")
         }
@@ -248,7 +249,7 @@ class SecondaryDisplayPresentation(
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (pointerId == touchscreenPointerId) {
+                    if (pointerId == touchscreenPointerId || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                         NativeLibrary.onSecondaryTouchEvent(0f, 0f, false)
                         touchscreenPointerId = -1
                     }

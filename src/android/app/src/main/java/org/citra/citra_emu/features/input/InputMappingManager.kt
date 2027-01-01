@@ -44,6 +44,8 @@ object InputMappingManager {
             val mapping = CitraSettings.activeSettings.get(setting)
             register(setting, mapping)
         }
+        if (org.citra.citra_emu.display.HandheldDisplays.rgds)
+            GamepadHelper.handheldDefaults(::register)
     }
 
     fun clear() {

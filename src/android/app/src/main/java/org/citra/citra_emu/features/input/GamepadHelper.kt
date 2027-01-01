@@ -172,6 +172,26 @@ object GamepadHelper {
         return !hasHatAxes && !hasStandardRightStick
     }
 
+    // Transient defaults only. Keep existing profiles and user hotkeys intact.
+    internal fun handheldDefaults(bind: (InputMappingSetting, Input) -> Unit) {
+        val keys = nintendoFaceButtonMappings + commonButtonMappings + dpadButtonMappings
+        if (keys.any { CitraSettings.activeSettings.get(it.setting)?.empty == false } ||
+            (stickAxisMappings + dpadAxisMappings).any {
+                CitraSettings.activeSettings.get(it.setting)?.empty == false
+            }) return
+        for ((setting, code) in keys) {
+            val hat = dpadAxisMappings.firstOrNull { it.setting == setting }
+            if (InputMappingManager.getOutButtonsForKey(code).isEmpty() &&
+                InputMappingManager.getOutAxesForKey(code).isEmpty()) {
+                bind(setting, Input(key = code, axis = hat?.hostAxis, direction = hat?.hostDirection))
+            }
+        }
+        for ((setting, axis, direction) in stickAxisMappings) {
+            if (InputMappingManager.getOutButtonsForAxis(axis to direction).isEmpty())
+                bind(setting, Input(axis = axis, direction = direction))
+        }
+    }
+
     fun clearAllBindings(settings: CitraSettings) {
         InputMappingSetting.values().forEach { settings.setBySettingsContext(it, Input()) }
     }

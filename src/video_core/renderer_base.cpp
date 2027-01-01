@@ -23,6 +23,9 @@
 #include "video_core/debug_utils/debug_utils.h"
 #include "video_core/pica/pica_core.h"
 #include "video_core/renderer_base.h"
+#ifdef ANDROID
+#include "core/frontend/paired_display.h"
+#endif
 
 namespace VideoCore {
 
@@ -70,6 +73,13 @@ void RendererBase::UpdateCurrentFramebufferLayout(bool is_portrait_mode) {
 
 void RendererBase::PreparePresentation(const Pica::PicaCore& pica) {
     using Mono3DS::Screens;
+#ifdef ANDROID
+    if (Frontend::paired_layout_dirty.load(std::memory_order_relaxed) &&
+        Frontend::paired_layout_dirty.exchange(false)) {
+        UpdateCurrentFramebufferLayout(false);
+        Core::PerfStats::game_frames_updated = true;
+    }
+#endif
     const auto& view = render_window.GetFramebufferLayout();
     if (Mono3DS::watch_area_nav) {
         // The guest draws at 30 Hz. Allow intervening VBlanks, but never carry

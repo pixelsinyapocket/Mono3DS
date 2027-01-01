@@ -10,6 +10,9 @@
 #include "core/frontend/emu_window.h"
 #include "core/frontend/input.h"
 #include "core/frontend/mono_presentation.h"
+#ifdef ANDROID
+#include "core/frontend/paired_display.h"
+#endif
 
 namespace Frontend {
 /// We need a global touch state that is shared across the different window instances
@@ -331,7 +334,9 @@ void EmuWindow::UpdateCurrentFramebufferLayout(u32 width, u32 height, bool is_po
         }
     }
 #ifdef ANDROID
-    if (is_secondary) {
+    if (paired_display) {
+        layout = Layout::SingleFrameLayout(width, height, is_secondary, false);
+    } else if (is_secondary) {
         layout = Layout::AndroidSecondaryLayout(width, height);
     }
 #endif
