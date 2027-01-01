@@ -456,6 +456,16 @@ public final class DsActivity extends Activity {
       card.addView(b, -1, dp(44));
       card.addView(new View(this), 1, dp(6));
     }
+    if (screen.lower != null) {
+      Button mode = action("Screen mode   ·   " + (screen.dual ? "Dual" : "Auto"));
+      mode.setOnClickListener(v -> HandheldDisplays.select(this, () -> {
+        screen.clearTouches();
+        screen.dual = HandheldDisplays.dual(this);
+        screen.manual = false;
+        dialog.dismiss();
+      }));
+      card.addView(mode, -1, dp(44));
+    }
     Button controls = action(getString(R.string.controller_visibility));
     controls.setOnClickListener(v -> {
       EmulationMenuSettings settings = EmulationMenuSettings.INSTANCE;
@@ -552,6 +562,8 @@ public final class DsActivity extends Activity {
     final DisplayManager displays = getSystemService(DisplayManager.class);
     Presentation panel;
     View lower;
+    boolean dual = HandheldDisplays.dual(DsActivity.this);
+    boolean split(int frame) { return dual || (frame & 15) == 2; }
     final Rect lowerSource = new Rect(0, 192, 256, 384);
     final DisplayManager.DisplayListener displayChanges = new DisplayManager.DisplayListener() {
       public void onDisplayAdded(int id) { updatePanel(); }
@@ -592,6 +604,10 @@ public final class DsActivity extends Activity {
         @Override protected void onDraw(Canvas canvas) {
           if (lower != this) return;
           canvas.drawColor(Color.BLACK);
+          if (!split(lastFrame)) {
+            drawScreens(canvas, lastFrame, true);
+            return;
+          }
           fit(bottom, 0, 0, getWidth(), getHeight());
           canvas.drawBitmap(bitmap, lowerSource, bottom, null);
           drawCursor(canvas);
@@ -599,6 +615,13 @@ public final class DsActivity extends Activity {
         @Override public boolean onTouchEvent(MotionEvent event) {
           if (lower != this || paused) return true;
           int kind = event.getActionMasked();
+          if (kind == MotionEvent.ACTION_DOWN) {
+            for (int slot = 0; slot < n; ++slot)
+              if (boxes[slot].contains((int)event.getX(), (int)event.getY())) {
+                action = slot;
+                return true;
+              }
+          }
           if (kind == MotionEvent.ACTION_DOWN && bottom.contains((int)event.getX(), (int)event.getY())) {
             stylus = event.getPointerId(0);
             drag = tap = true;
@@ -731,7 +754,7 @@ public final class DsActivity extends Activity {
           else padPointers |= 1 << id;
         } else {
           boolean selected = false;
-          for (int i = 0; i < n; i++)
+          for (int i = 0; lower == null && i < n; i++)
             if (boxes[i].contains(px, py)) {
               action = i;
               selected = true;
@@ -784,7 +807,7 @@ public final class DsActivity extends Activity {
           cursor = 90;
       }
       int out = stepGame(bitmap, samples, ((pad | latch) & 4095) | stick | controls.held | touchLatch,
-          (lower != null ? 2 : manual ? 1 : both ? 2 : 0) | (touch ? 4 : 0) | (tap ? 8 : 0), x, y, action);
+          (lower != null ? (dual ? 2 : 0) : manual ? 1 : both ? 2 : 0) | (touch ? 4 : 0) | (tap ? 8 : 0), x, y, action);
       action = -1;
       tap = false;
       latch = touchLatch = 0;
@@ -810,21 +833,27 @@ public final class DsActivity extends Activity {
       }
     }
     void drawScreens(Canvas c, int out) {
-      int inset = showControls ? controls.inset : 0;
+      drawScreens(c, out, false);
+    }
+    void drawScreens(Canvas c, int out, boolean onBottom) {
+      boolean paintControls = showControls && !onBottom;
+      int inset = paintControls ? controls.inset : 0;
       int mode = out & 15, sel = (out >> 6) & 3, w = getWidth() - 2 * inset, h = getHeight();
-      if (showControls) {
+      if (paintControls) {
         c.save();
         c.translate(inset, 0);
       }
-      n = (out >> 4) & 3;
+      if (lower == null || onBottom) n = (out >> 4) & 3;
       c.drawColor(0xff0d141e);
       fit(top, 0, 0, w, h);
-      if (lower != null) {
-        n = 0;
-        source.set(0, 0, 256, 192);
-        c.drawBitmap(bitmap, source, top, null);
+      if (lower != null && !onBottom) {
+        if (split(out)) {
+          n = 0;
+          source.set(0, 0, 256, 192);
+          c.drawBitmap(bitmap, source, top, null);
+        } else c.drawColor(Color.BLACK);
         lower.invalidate();
-        if (showControls) {
+        if (paintControls) {
           c.restore();
           controls.draw(c);
         }
@@ -878,7 +907,7 @@ public final class DsActivity extends Activity {
         c.drawText((n == 2 ? yes : topics)[i], r.centerX(),
             r.centerY() + row * .14f, paint);
       }
-      if (showControls) {
+      if (paintControls) {
         c.restore();
         controls.draw(c);
       }

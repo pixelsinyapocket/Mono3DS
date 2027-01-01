@@ -53,7 +53,7 @@ class SecondaryDisplay(val context: Context) : DisplayManager.DisplayListener {
         val surface = pres?.getSurfaceHolder()?.surface
         if (surface != null && surface.isValid) {
             NativeLibrary.secondarySurfaceChanged(surface, Build.VERSION.SDK_INT >= 30 &&
-                currentDisplayId >= 0 && HandheldDisplays.isPair(context.display, pres?.display))
+                currentDisplayId >= 0 && HandheldDisplays.isPair(context.display, pres?.display), HandheldDisplays.dual(context))
         } else {
             Log.warning("SecondaryDisplay Attempted to update null or invalid surface")
         }

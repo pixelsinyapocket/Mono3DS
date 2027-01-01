@@ -29,6 +29,17 @@
 
 namespace VideoCore {
 
+static Frontend::EmuWindow& PresentationWindow(Frontend::EmuWindow& main,
+                                               Frontend::EmuWindow* secondary) {
+#ifdef ANDROID
+    if (secondary && Frontend::paired_display && !Frontend::force_dual)
+        return *secondary;
+#else
+    (void)secondary;
+#endif
+    return main;
+}
+
 RendererBase::RendererBase(Core::System& system_, Frontend::EmuWindow& window,
                            Frontend::EmuWindow* secondary_window_)
     : system{system_}, render_window{window}, secondary_window{secondary_window_} {
@@ -53,7 +64,7 @@ u32 RendererBase::GetResolutionScaleFactor() {
 
     const u32 scale_factor = Settings::values.resolution_factor.GetValue();
     return scale_factor != 0 ? scale_factor
-                             : render_window.GetFramebufferLayout().GetScalingRatio();
+                             : PresentationWindow(render_window, secondary_window).GetFramebufferLayout().GetScalingRatio();
 }
 
 u8 RendererBase::GetSampleCount() const {
@@ -80,7 +91,7 @@ void RendererBase::PreparePresentation(const Pica::PicaCore& pica) {
         Core::PerfStats::game_frames_updated = true;
     }
 #endif
-    const auto& view = render_window.GetFramebufferLayout();
+    const auto& view = PresentationWindow(render_window, secondary_window).GetFramebufferLayout();
     if (Mono3DS::watch_area_nav) {
         // The guest draws at 30 Hz. Allow intervening VBlanks, but never carry
         // a map across a scene change or show another navigation page as a map.
@@ -186,7 +197,7 @@ void RendererBase::PreparePresentation(const Pica::PicaCore& pica) {
     }
     lcd.blackout = false;
     // Do not relocate the active touch rectangle in the middle of a drag.
-    if (next == current || (view.bottom_screen_enabled && (render_window.IsTouchHeld() || Mono3DS::dragging))) {
+    if (next == current || (view.bottom_screen_enabled && (PresentationWindow(render_window, secondary_window).IsTouchHeld() || Mono3DS::dragging))) {
         return;
     }
     if (next == Screens::Dual || next == Screens::Overlay) {
@@ -224,7 +235,7 @@ void RendererBase::EndFrame() {
     const bool sun = Mono3DS::Sun::enabled;
     // A fixed per-game presentation never consumes automatic Sun decisions.
     // Temporary peeks and manual switches still track the live context.
-    if (Mono3DS::process_id && render_window.GetFramebufferLayout().bottom_overlay &&
+    if (Mono3DS::process_id && PresentationWindow(render_window, secondary_window).GetFramebufferLayout().bottom_overlay &&
         (!sun || Mono3DS::preset_mode == Mono3DS::Screens::Auto) &&
         ((oot || sun) ? regular_sample : Mono3DS::detector.ShouldSample(regular_sample))) {
         using SampleClock = std::chrono::steady_clock;
@@ -258,7 +269,7 @@ void RendererBase::EndFrame() {
                 }
             }
             if ((next != Mono3DS::Sun::scene || kind != Mono3DS::panel) &&
-                !render_window.IsTouchHeld() && !Mono3DS::dragging) {
+                !PresentationWindow(render_window, secondary_window).IsTouchHeld() && !Mono3DS::dragging) {
                 const bool layout_changed = kind != Mono3DS::panel ||
                     !Mono3DS::Sun::SamePresentation(Mono3DS::Sun::scene.load(), next);
                 Mono3DS::focus = kind == Mono3DS::Panel::ConfirmDialog ? 1 :
@@ -294,7 +305,7 @@ void RendererBase::EndFrame() {
                              read(0x6729bc).value_or(0));
                 }
                 if (Mono3DS::TraceState()) {
-                    const auto& frame = render_window.GetFramebufferLayout();
+                    const auto& frame = PresentationWindow(render_window, secondary_window).GetFramebufferLayout();
                     LOG_INFO(Render, "Mono3DS Sun scene {} preset={} manual={} top={} bottom={} panel={} rect={}x{}",
                              static_cast<int>(next), Mono3DS::Value(Mono3DS::Mode),
                              static_cast<int>(Mono3DS::manual.load()), frame.top_screen_enabled,
@@ -304,7 +315,7 @@ void RendererBase::EndFrame() {
             }
         } else if (oot) {
             const auto next = Mono3DS::Oot::detector.Sample(read);
-            if (next != Mono3DS::detected && !render_window.IsTouchHeld() && !Mono3DS::dragging) {
+            if (next != Mono3DS::detected && !PresentationWindow(render_window, secondary_window).IsTouchHeld() && !Mono3DS::dragging) {
                 const auto previous = Mono3DS::CurrentScreens();
                 // A manually visible LCD stays visible, but its touch rectangle
                 // changes when entering or leaving the map and equipment pages.
@@ -358,7 +369,7 @@ void RendererBase::EndFrame() {
             const bool visible = Mono3DS::ShowTouch(scene);
             const auto mode = Mono3DS::Presentation(scene);
             const bool mode_changed = Mono3DS::original.exchange(mode) != mode;
-            const auto& view = render_window.GetFramebufferLayout();
+            const auto& view = PresentationWindow(render_window, secondary_window).GetFramebufferLayout();
             Mono3DS::panel = kind;
             Settings::values.mono_overlay = visible;
             // Keep the live automatic decision underneath a manual peek. Closing
@@ -394,7 +405,7 @@ void RendererBase::EndFrame() {
         static thread_local unsigned last_edges{};
         if (current_frame == 1)
             waits = {};
-        const auto& view = render_window.GetFramebufferLayout();
+        const auto& view = PresentationWindow(render_window, secondary_window).GetFramebufferLayout();
         const auto kind = view.mono_panel;
         const auto context = sun ? unsigned(Sun::scene.load()) :
             active ? unsigned(detector.current) : unsigned(detected.load());

@@ -65,6 +65,7 @@ import org.citra.citra_emu.display.PortraitScreenLayout
 import org.citra.citra_emu.display.ScreenAdjustmentUtil
 import org.citra.citra_emu.display.ScreenLayout
 import org.citra.citra_emu.display.SecondaryDisplayLayout
+import org.citra.citra_emu.display.HandheldDisplays
 import org.citra.citra_emu.features.input.Hotkey
 import org.citra.citra_emu.features.settings.model.BooleanSetting
 import org.citra.citra_emu.features.settings.model.CitraSettings
@@ -190,6 +191,15 @@ class EmulationFragment :
         binding.inGameMenu.menu.findItem(R.id.menu_portrait_screen_layout).isVisible =
             CitraApplication.appContext.resources.configuration.orientation ==
             Configuration.ORIENTATION_PORTRAIT
+        if (HandheldDisplays.rgds) {
+            val menu = binding.inGameMenu.menu
+            menu.findItem(R.id.menu_secondary_screen_layout).apply {
+                title = "Screen mode"
+                isVisible = true
+            }
+            menu.findItem(R.id.menu_landscape_screen_layout).isVisible = false
+            menu.findItem(R.id.menu_swap_screens).isVisible = false
+        }
         return binding.root
     }
 
@@ -323,7 +333,12 @@ class EmulationFragment :
                 }
 
                 R.id.menu_secondary_screen_layout -> {
-                    showSecondaryScreenLayoutMenu()
+                    if (HandheldDisplays.rgds) {
+                        val activity = requireActivity()
+                        HandheldDisplays.select(activity) {
+                            NativeLibrary.setPairedDual(HandheldDisplays.dual(activity))
+                        }
+                    } else showSecondaryScreenLayoutMenu()
                     true
                 }
 
