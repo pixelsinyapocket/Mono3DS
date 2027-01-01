@@ -105,10 +105,7 @@ class InputOverlay(context: Context?, attrs: AttributeSet?) :
     override fun onInputDeviceRemoved(deviceId: Int) = updateControllers()
 
     private fun updateControllers() {
-        controllerPresent = devices.inputDeviceIds.any { id ->
-            val device = devices.getInputDevice(id) ?: return@any false
-            ControllerVisibility.isController(device.sources, device.isVirtual)
-        }
+        controllerPresent = ControllerVisibility.connected(devices)
         updateVisibility()
     }
 

@@ -5,6 +5,10 @@ import android.app.*;
 import android.content.*;
 import android.database.Cursor;
 import android.graphics.*;
+import android.hardware.input.InputManager;
+import org.citra.citra_emu.R;
+import org.citra.citra_emu.overlay.ControllerVisibility;
+import org.citra.citra_emu.utils.EmulationMenuSettings;
 import android.media.*;
 import android.net.Uri;
 import android.os.*;
@@ -446,8 +450,23 @@ public final class DsActivity extends Activity {
       card.addView(b, -1, dp(44));
       card.addView(new View(this), 1, dp(6));
     }
-    card.addView(text("L3  Touchscreen     •     R3  Pause", 13, muted), -1, dp(23));
-    dialog.setContentView(card);
+    Button controls = action(getString(R.string.controller_visibility));
+    controls.setOnClickListener(v -> {
+      EmulationMenuSettings settings = EmulationMenuSettings.INSTANCE;
+      new AlertDialog.Builder(this)
+          .setTitle(R.string.controller_visibility)
+          .setSingleChoiceItems(new String[] {getString(R.string.auto),
+              getString(R.string.controller_always_show), getString(R.string.controller_always_hide)},
+              settings.getControllerVisibility().ordinal(), (picker, index) -> {
+                settings.setControllerVisibility(ControllerVisibility.values()[index]);
+                if (screen != null) screen.updateControls();
+                picker.dismiss();
+              }).show();
+    });
+    card.addView(controls, -1, dp(44));
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(card);
+    dialog.setContentView(scroll);
     dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
     dialog.setOnDismissListener(d -> {
       paused = false;
@@ -522,7 +541,49 @@ public final class DsActivity extends Activity {
     screen.trigger = e.getAxisValue(18) > .5;
     return true;
   }
-  final class Screen extends View {
+  final class Screen extends View implements InputManager.InputDeviceListener {
+    final InputManager devices = getSystemService(InputManager.class);
+    final DsTouchPad controls = new DsTouchPad(getResources().getDisplayMetrics().density);
+    boolean showControls;
+    int stylus = -1, padPointers, touchLatch;
+
+    @Override protected void onAttachedToWindow() {
+      super.onAttachedToWindow();
+      devices.registerInputDeviceListener(this, getHandler());
+      updateControls();
+    }
+    @Override protected void onDetachedFromWindow() {
+      devices.unregisterInputDeviceListener(this);
+      reset();
+      super.onDetachedFromWindow();
+    }
+    @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+      controls.layout(w, h);
+      clearTouches();
+    }
+    @Override public void onInputDeviceAdded(int id) { updateControls(); }
+    @Override public void onInputDeviceChanged(int id) { updateControls(); }
+    @Override public void onInputDeviceRemoved(int id) {
+      reset();
+      updateControls();
+    }
+    void updateControls() {
+      boolean visible = EmulationMenuSettings.INSTANCE.getControllerVisibility()
+          .visible(ControllerVisibility.connected(devices));
+      if (visible != showControls) {
+        showControls = visible;
+        clearTouches();
+        bottom.setEmpty();
+        n = 0;
+        invalidate();
+      }
+    }
+    void clearTouches() {
+      stylus = -1;
+      padPointers = touchLatch = controls.held = 0;
+      drag = tap = false;
+    }
+
     static final int[] codes = {97, 100, 109, 108, 19, 20, 21, 22, 96, 99, 102, 103, 105};
     final Bitmap bitmap = Bitmap.createBitmap(256, 384, Bitmap.Config.ARGB_8888);
     final short[] samples = new short[8192];
@@ -539,32 +600,69 @@ public final class DsActivity extends Activity {
       paint.setFakeBoldText(true);
     }
     void reset() {
+      clearTouches();
       latch = pad = stick = dx = dy = 0;
       drag = trigger = tap = false;
       action = -1;
     }
     void toggle() {
       manual = !manual;
+      stylus = -1;
       drag = tap = false;
     }
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-      int px = (int) e.getX(), py = (int) e.getY();
-      if (e.getAction() == 0) {
-        for (int i = 0; i < n; i++)
-          if (boxes[i].contains(px, py)) {
-            action = i;
+      int kind = e.getActionMasked();
+      if (paused || kind == MotionEvent.ACTION_CANCEL) {
+        clearTouches();
+        return true;
+      }
+      int index = e.getActionIndex();
+      int id = e.getPointerId(index);
+      int inset = showControls ? controls.inset : 0;
+      if (kind == MotionEvent.ACTION_DOWN || kind == MotionEvent.ACTION_POINTER_DOWN) {
+        int px = (int) e.getX(index) - inset, py = (int) e.getY(index);
+        if (showControls && (px < 0 || px >= getWidth() - 2 * inset)) {
+          int key = controls.hit(e.getX(index), py);
+          if (key == DsTouchPad.MENU) {
+            DsActivity.this.onBackPressed();
             return true;
           }
-        drag = bottom.contains(px, py);
-        tap = drag;
+          if (key == DsTouchPad.SCREEN) toggle();
+          else padPointers |= 1 << id;
+        } else {
+          boolean selected = false;
+          for (int i = 0; i < n; i++)
+            if (boxes[i].contains(px, py)) {
+              action = i;
+              selected = true;
+              break;
+            }
+          if (!selected && stylus == -1 && bottom.contains(px, py)) {
+            stylus = id;
+            tap = drag = true;
+          }
+        }
       }
-      if (drag && !bottom.isEmpty()) {
-        x = Math.max(0, Math.min(255, (px - bottom.left) * 256 / bottom.width()));
-        y = Math.max(0, Math.min(191, (py - bottom.top) * 192 / bottom.height()));
+      if (kind == MotionEvent.ACTION_UP || kind == MotionEvent.ACTION_POINTER_UP) {
+        padPointers &= ~(1 << id);
+        if (stylus == id) {
+          stylus = -1;
+          drag = false;
+        }
       }
-      if (e.getAction() == 1 || e.getAction() == 3)
-        drag = false;
+      int held = 0;
+      for (int i = 0; i < e.getPointerCount(); i++) {
+        int pointer = e.getPointerId(i);
+        if ((padPointers & (1 << pointer)) != 0)
+          held |= controls.buttons(e.getX(i), e.getY(i));
+        if (pointer == stylus && !bottom.isEmpty()) {
+          x = Math.max(0, Math.min(255, ((int) e.getX(i) - inset - bottom.left) * 256 / bottom.width()));
+          y = Math.max(0, Math.min(191, ((int) e.getY(i) - bottom.top) * 192 / bottom.height()));
+        }
+      }
+      touchLatch |= held & ~controls.held;
+      controls.held = held;
       return true;
     }
     void fit(Rect r, int x, int y, int w, int h) {
@@ -588,11 +686,11 @@ public final class DsActivity extends Activity {
         if (dx != 0 || dy != 0 || touch)
           cursor = 90;
       }
-      int out = stepGame(bitmap, samples, ((pad | latch) & 4095) | stick,
+      int out = stepGame(bitmap, samples, ((pad | latch) & 4095) | stick | controls.held | touchLatch,
           (manual ? 1 : 0) | (both ? 2 : 0) | (touch ? 4 : 0) | (tap ? 8 : 0), x, y, action);
       action = -1;
       tap = false;
-      latch = 0;
+      latch = touchLatch = 0;
       if (out < 0) {
         post(() -> onBackPressed());
         return;
@@ -604,7 +702,12 @@ public final class DsActivity extends Activity {
     }
     int lastFrame;
     void drawScreens(Canvas c, int out) {
-      int mode = out & 15, sel = (out >> 6) & 3, w = getWidth(), h = getHeight();
+      int inset = showControls ? controls.inset : 0;
+      int mode = out & 15, sel = (out >> 6) & 3, w = getWidth() - 2 * inset, h = getHeight();
+      if (showControls) {
+        c.save();
+        c.translate(inset, 0);
+      }
       n = (out >> 4) & 3;
       c.drawColor(0xff0d141e);
       fit(top, 0, 0, w, h);
@@ -663,6 +766,10 @@ public final class DsActivity extends Activity {
         paint.setColor(i == sel ? Color.WHITE : 0xff173247);
         c.drawText((n == 2 ? yes : topics)[i], r.centerX(),
             r.centerY() + row * .14f, paint);
+      }
+      if (showControls) {
+        c.restore();
+        controls.draw(c);
       }
     }
   }
