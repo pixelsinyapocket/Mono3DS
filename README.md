@@ -4,13 +4,13 @@
 
 Mono3DS is an independent, open-source Nintendo DS and Nintendo 3DS emulator for handhelds and PCs by [Pixels inya pocket](https://www.youtube.com/channel/UCplJuNEomItigpReYohKoiQ). It builds on Azahar and melonDS DS. It is unaffiliated with their maintainers, Nintendo, Game Freak or The Pokémon Company.
 
-## Public preview · v0.4.0-preview
+## Public preview · v0.4.1-preview
 
-**[Download Windows x64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/Mono3DS-v0.4.0-preview-Windows-x64.zip)** · **[Download Android ARM64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/Mono3DS-v0.4.0-preview-Android-arm64.apk)**
+**[Download Windows x64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.1-preview/Mono3DS-v0.4.1-preview-Windows-x64.zip)** · **[Download Android ARM64](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.1-preview/Mono3DS-v0.4.1-preview-Android-arm64.apk)**
 
-[Checksums](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.0-preview/SHA256SUMS.txt) · [Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.4.0-preview) · [Bug reports](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Game compatibility](https://github.com/pixelsinyapocket/Mono3DS/issues/new?template=game_compatibility.yml) · [Discussions](https://github.com/pixelsinyapocket/Mono3DS/discussions) · [Build from source](#build-from-source)
+[Checksums](https://github.com/pixelsinyapocket/Mono3DS/releases/download/v0.4.1-preview/SHA256SUMS.txt) · [Release notes](https://github.com/pixelsinyapocket/Mono3DS/releases/tag/v0.4.1-preview) · [Bug reports](https://github.com/pixelsinyapocket/Mono3DS/issues/new/choose) · [Game compatibility](https://github.com/pixelsinyapocket/Mono3DS/issues/new?template=game_compatibility.yml) · [Discussions](https://github.com/pixelsinyapocket/Mono3DS/discussions) · [Build from source](#build-from-source)
 
-This preview is for testing. Back up your saves before updating. Some scenes still need both screens or manual recovery. Use the [Mono3DS releases page](https://github.com/pixelsinyapocket/Mono3DS/releases) for updates. The published Android preview still checks Azahar for updates. The development version disables this check.
+This preview is for testing. Back up your saves before updating. Some scenes still need both screens or manual recovery. Use the [Mono3DS releases page](https://github.com/pixelsinyapocket/Mono3DS/releases) for updates. Automatic update checks are disabled.
 
 ## How it plays
 
@@ -39,20 +39,16 @@ Download the package and compare its SHA-256 hash with the checksums above. In P
 
 **Windows x64** — Extract the entire ZIP to a short writable path such as `C:\Mono3DS`. Keep the empty **user** directory, DLLs and plugins next to **Mono3DS.exe**. Back up the whole user directory before upgrading. Open your game or add a library directory. Keep DS filenames unique. DS saves use the filename under `user/nds`.
 
-**Android ARM64** — Open the APK and allow installation from your file manager if prompted. Update a compatible release installation in place. If Android rejects the signature, stop and back up your data before making changes. Do not uninstall to troubleshoot. Keep the existing user directory or choose a dedicated writable folder and grant access. Choose one games folder. You can keep DS and 3DS games in separate subfolders inside it. Pull down on the game list to refresh it. DS saves are private to this app. A separate DS test app does not share them.
+**Android ARM64** — Open the APK and allow installation from your file manager if prompted. Update a compatible release installation in place. If Android rejects the signature, stop and back up your data before making changes. Do not uninstall to troubleshoot. Keep the existing user directory or choose a dedicated writable folder and grant access. Select **DS** or **3DS** and choose the corresponding games folder. Each tab remembers its own folder. The DS list uses embedded titles where available. Hold a DS game to see its filename. Pull down on the game list to refresh it. DS saves are private to this app. A separate DS test app does not share them.
 
 For 3DS single-screen play, select **Mono3DS (Experimental)** with stereo off. Daijishō player integration is not verified. Launch from the Mono3DS library.
 
-## Development version
-
-On Android, select **DS** or **3DS** and choose the corresponding games folder. Each tab remembers its own folder. The DS list uses embedded game titles where available. Hold a DS game to see its filename. These changes are on the main branch and are not yet in the public download.
-
 ## Build from source
 
-Use Git with recursive submodules. GitHub’s automatic source ZIP omits the dependency checkouts. Use a short path without spaces on Windows.
+The v0.4.1-preview tag contains the Android build source. The unchanged [Windows build source](https://github.com/pixelsinyapocket/Mono3DS/tree/21ccbedb0fd30baa7141decb427786374914de15) predates the Android library and documentation changes. Use Git with recursive submodules. GitHub’s automatic source ZIP omits the dependency checkouts. Use a short path without spaces on Windows.
 
 ~~~sh
-git clone --branch main --recurse-submodules https://github.com/pixelsinyapocket/Mono3DS.git
+git clone --branch v0.4.1-preview --recurse-submodules https://github.com/pixelsinyapocket/Mono3DS.git
 cd Mono3DS
 ~~~
 
